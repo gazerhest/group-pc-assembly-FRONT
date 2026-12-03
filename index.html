@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RIG//OS v2.6 — Hardware Diagnostic &amp; PC Assembly Terminal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body class="crt-on">
+  <div class="app-shell">
+    <!-- Top System Telemetry Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <a href="#/catalog" class="brand-lockup" aria-label="RIG//OS Home">
+          <span class="brand-mark">RIG//OS</span>
+          <span class="brand-sub">HARDWARE DIAGNOSTIC &amp; PC ASSEMBLY TERMINAL v2.6</span>
+        </a>
+        <div class="topbar-telemetry" aria-live="polite">
+          <span id="api-status" class="status-pill status-checking">API: CHECKING</span>
+          <span id="nbu-rate-badge" class="status-pill status-amber">NBU: --</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="currency-toggle" class="seg-group" role="group" aria-label="Currency display mode">
+          <button type="button" class="seg-btn active" data-currency="BOTH">BOTH</button>
+          <button type="button" class="seg-btn" data-currency="USD">USD</button>
+          <button type="button" class="seg-btn" data-currency="UAH">UAH</button>
+        </div>
+
+        <button
+          type="button"
+          id="crt-toggle"
+          class="btn btn-ghost btn-sm"
+          title="Toggle CRT scanline overlay"
+          aria-pressed="true"
+        >
+          CRT: ON
+        </button>
+
+        <div id="auth-status-bar" class="auth-status-bar">
+          <span class="badge badge-dim">GUEST</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Primary Command Navigation Bar -->
+    <nav class="navbar" aria-label="Primary navigation">
+      <div class="nav-links">
+        <a href="#/catalog" class="nav-link" data-route="#/catalog">
+          <span class="nav-idx">[01]</span> CATALOG
+        </a>
+        <a href="#/builder" class="nav-link" data-route="#/builder">
+          <span class="nav-idx">[02]</span> BUILDER
+          <span id="nav-builder-count" class="nav-count">0</span>
+        </a>
+        <a href="#/builds" class="nav-link" data-route="#/builds">
+          <span class="nav-idx">[03]</span> BUILDS
+        </a>
+        <a href="#/compare" class="nav-link" data-route="#/compare">
+          <span class="nav-idx">[04]</span> COMPARE
+          <span id="nav-compare-count" class="nav-count">0</span>
+        </a>
+        <a href="#/admin" class="nav-link" data-route="#/admin">
+          <span class="nav-idx">[05]</span> SYS_ADMIN
+        </a>
+      </div>
+      <div class="nav-hint" aria-hidden="true">
+        SHORTCUTS: [1-5] TABS | [/] SEARCH | [ESC] CLOSE
+      </div>
+    </nav>
+
+    <!-- Main Dynamic View Viewport -->
+    <main id="app-view" class="app-view" tabindex="-1"></main>
+
+    <!-- Bottom System Status Bar -->
+    <footer class="statusbar" role="contentinfo">
+      <div class="statusbar-left">
+        <span class="status-kv">
+          <span class="status-key">ENDPOINT:</span>
+          <span id="footer-api-url" class="status-val">http://127.0.0.1:8000/api/v1</span>
+        </span>
+        <button type="button" id="set-api-btn" class="btn btn-ghost btn-sm">[SET API]</button>
+      </div>
+      <div class="statusbar-right">
+        <span class="status-kv">
+          <span class="status-key">KERNEL:</span>
+          <span class="status-val">RIG//OS v2.6 // COMPAT+TDP</span>
+        </span>
+        <span class="status-sep">|</span>
+        <span id="sys-clock" class="status-val">--:--:--</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modal & Toast Portals -->
+  <div id="modal-root" aria-live="polite"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
