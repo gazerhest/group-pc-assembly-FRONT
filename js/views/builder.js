@@ -1,10 +1,8 @@
 /**
- * RIG//OS Interactive PC Builder Workstation
- * Two-column terminal workbench:
- *  - Left (.rack-panel): 8-slot Hardware Assembly Rack, Live Compatibility & Power Telemetry,
- *    PSU Load Meter, Diagnostic Console, Save/Update & Export controls.
- *  - Right (.picker-panel): Live Compatible Part Picker (with Compatible-Only toggle,
- *    debounced search, ordering, and pagination).
+ * Конструктор ПК
+ * Двоколонковий інтерфейс:
+ *  - Ліворуч (.rack-panel): 8 слотів комплектуючих, перевірка сумісності та живлення, збереження й експорт.
+ *  - Праворуч (.picker-panel): підбір сумісних комплектуючих із пошуком, сортуванням і пагінацією.
  */
 
 import { api } from '../api.js';
@@ -40,17 +38,28 @@ import {
 
 const PICKER_LIMIT = 8;
 
+const SLOT_LABELS_UK = {
+  CPU: 'Процесор',
+  Motherboard: 'Материнська плата',
+  Cooler: 'Охолодження',
+  RAM: "Оперативна пам'ять",
+  GPU: 'Відеокарта',
+  Storage: 'Накопичувач',
+  PSU: 'Блок живлення',
+  Case: 'Корпус',
+};
+
 const ORDERING_OPTIONS = [
-  { value: '', label: 'SORT: DEFAULT' },
-  { value: 'price', label: 'PRICE: LOW -> HIGH' },
-  { value: '-price', label: 'PRICE: HIGH -> LOW' },
-  { value: '-rating', label: 'RATING: HIGH -> LOW' },
-  { value: 'rating', label: 'RATING: LOW -> HIGH' },
-  { value: 'title', label: 'TITLE: A -> Z' },
+  { value: '', label: 'За замовчуванням' },
+  { value: 'price', label: 'Спочатку дешевші' },
+  { value: '-price', label: 'Спочатку дорожчі' },
+  { value: '-rating', label: 'Найвищий рейтинг' },
+  { value: 'title', label: 'За назвою А–Я' },
 ];
 
 /**
- * Module-scoped persistent UI state for the Builder workbench.
+ * Module-scoped persistent UI state for the Builder view.
+ * activeSlot always stores the backend English category name (e.g. 'CPU', 'Motherboard').
  */
 const builderUI = {
   activeSlot: 'CPU',
@@ -74,6 +83,14 @@ const builderUI = {
 let pickerReqSeq = 0;
 let checkReqSeq = 0;
 let searchDebounceTimer = null;
+
+function getSlotLabel(slotName) {
+  if (!slotName) return '';
+  if (SLOT_LABELS_UK[slotName]) return SLOT_LABELS_UK[slotName];
+  const lower = String(slotName).trim().toLowerCase();
+  const entry = Object.entries(SLOT_LABELS_UK).find(([k]) => k.toLowerCase() === lower);
+  return entry ? entry[1] : String(slotName);
+}
 
 function getPartCategoryName(part) {
   if (!part) return '';
@@ -189,8 +206,8 @@ function buildExportSnapshot() {
   const check = builderUI.checkResult;
   return {
     id: state.builder.editingBuildId ?? builderUI.lastSavedBuild?.id ?? null,
-    title: state.builder.title.trim() || 'Untitled RIG//OS Configuration',
-    author: state.auth?.user?.username || 'local-operator',
+    title: state.builder.title.trim() || 'Збірка ПК без назви',
+    author: state.auth?.user?.username || 'гість',
     is_public: state.builder.is_public,
     share_token: builderUI.lastSavedBuild?.share_token || null,
     items: state.builder.items,
@@ -205,11 +222,11 @@ function buildExportSnapshot() {
 
 /**
  * Loads an existing Build (from Builds directory, My Builds, or Shared Build)
- * into the PC Builder rack for editing, hydrating full Part details via api.getPart().
+ * into the PC Builder for editing, hydrating full Part details via api.getPart().
  */
 export async function loadBuildIntoBuilder(build) {
   if (!build || typeof build !== 'object') {
-    showToast('Invalid build data.', 'error');
+    showToast('Некоректні дані збірки.', 'error');
     return;
   }
 
@@ -224,14 +241,13 @@ export async function loadBuildIntoBuilder(build) {
   }
 
   const rawItems = Array.isArray(fullBuild.items) ? fullBuild.items : [];
-  showToast(`Loading build "${fullBuild.title || `#${fullBuild.id}`}" into rack...`, 'info');
+  showToast(`Завантаження збірки «${fullBuild.title || `#${fullBuild.id}`}»…`, 'info');
 
   const hydrated = await Promise.all(
     rawItems.map(async (item) => {
       const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
       const pid = Number(item.part_id ?? item.part?.id ?? item.id);
 
-      // If full part with manufacturer object is already attached, reuse it
       if (item.part && item.part.id && typeof item.part.category === 'object' && item.part.manufacturer) {
         updateNbuRateFromPart(item.part);
         return { part: item.part, quantity: qty };
@@ -250,12 +266,12 @@ export async function loadBuildIntoBuilder(build) {
       return {
         part: {
           id: pid,
-          title: item.part_title || item.part?.title || `Part #${pid}`,
+          title: item.part_title || item.part?.title || `Товар #${pid}`,
           category:
             typeof item.category === 'string'
               ? { name: item.category }
               : item.category || { name: 'Component' },
-          manufacturer: item.manufacturer || { name: 'Unknown' },
+          manufacturer: item.manufacturer || { name: '' },
           price: item.unit_price ?? item.part?.price ?? 0,
           price_uah: item.unit_price_uah ?? item.part?.price_uah ?? null,
           rating: item.part?.rating ?? 0,
@@ -289,7 +305,6 @@ export async function loadBuildIntoBuilder(build) {
 export async function renderBuilderView(container) {
   if (!container) return;
 
-  // Clean up any previous subscription from an earlier mount
   if (typeof builderUI.unsubscribe === 'function') {
     builderUI.unsubscribe();
     builderUI.unsubscribe = null;
@@ -297,61 +312,57 @@ export async function renderBuilderView(container) {
 
   builderUI.activeContainer = container;
 
+  const activeSlotLabel = getSlotLabel(builderUI.activeSlot);
+
   container.innerHTML = `
     <div class="section-header">
       <div>
-        <h1 class="section-title">PC ASSEMBLY WORKBENCH</h1>
+        <h1 class="section-title">Конструктор ПК</h1>
         <div class="section-subtitle">
-          8-slot compatibility engine, live thermal/PSU telemetry &amp; configuration manifests
+          Оберіть слот ліворуч та додайте сумісні комплектуючі праворуч
         </div>
-      </div>
-      <div class="btn-group">
-        <a href="#/catalog" class="btn btn-ghost btn-sm">[CATALOG]</a>
-        <a href="#/builds" class="btn btn-ghost btn-sm">[SAVED BUILDS]</a>
-        <a href="#/compare" class="btn btn-ghost btn-sm">[COMPARE]</a>
       </div>
     </div>
 
     <div class="builder-layout">
-      <!-- Left Column: Hardware Assembly Rack & Diagnostics -->
-      <section class="rack-panel" aria-label="Hardware Assembly Rack">
+      <!-- Left Column: Slots, Compatibility & Save -->
+      <section class="rack-panel" aria-label="Склад збірки ПК">
         <div id="builder-editing-banner"></div>
 
         <div class="panel mb-md">
           <div class="panel-header">
-            <span class="panel-title">HARDWARE RACK // 8 SLOTS</span>
-            <span id="rack-slot-summary" class="badge badge-dim">0 / 8 POPULATED</span>
+            <span class="panel-title">Комплектуючі</span>
+            <span id="rack-slot-summary" class="badge badge-dim">0 / 8</span>
           </div>
           <div id="builder-rack-slots"></div>
         </div>
 
         <div class="panel mb-md">
           <div class="panel-header">
-            <span class="panel-title">LIVE COMPATIBILITY &amp; POWER TELEMETRY</span>
-            <span id="compat-status-badge" class="badge badge-dim">[IDLE // ADD COMPONENTS]</span>
+            <span class="panel-title">Сумісність та живлення</span>
+            <span id="compat-status-badge" class="badge badge-dim">Додайте деталі</span>
           </div>
           <div class="panel-body">
             <div id="builder-telemetry-metrics" class="telemetry-bar"></div>
             <div id="builder-psu-meter-wrap" class="mb-md"></div>
-            <div class="telemetry-label mb-sm">DIAGNOSTIC CONSOLE OUTPUT</div>
             <div id="builder-compat-log" class="compat-log" aria-live="polite"></div>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-header">
-            <span class="panel-title">MANIFEST SAVE &amp; EXPORT</span>
+            <span class="panel-title">Збереження</span>
             <span id="builder-auth-hint" class="badge badge-dim"></span>
           </div>
           <div class="panel-body">
             <div class="form-field mb-sm">
-              <label for="builder-title-input">BUILD DESIGNATION (TITLE)</label>
+              <label for="builder-title-input">Назва збірки</label>
               <input
                 type="text"
                 id="builder-title-input"
                 class="input"
                 maxlength="120"
-                placeholder="e.g. AM5 Quiet Workstation Mk.IV"
+                placeholder="Наприклад: Ігровий ПК на AM5"
                 value="${escapeHtml(state.builder.title)}"
               />
             </div>
@@ -363,15 +374,15 @@ export async function renderBuilderView(container) {
                   id="builder-public-toggle"
                   ${state.builder.is_public ? 'checked' : ''}
                 />
-                <span>PUBLIC BUILD (visible in community directory &amp; build compare)</span>
+                <span>Публічна збірка</span>
               </label>
             </div>
 
             <div class="btn-group mb-sm" id="builder-save-actions">
               <button type="button" id="builder-save-btn" class="btn btn-primary"></button>
-              <button type="button" id="builder-export-txt-btn" class="btn btn-ghost">[EXPORT .TXT]</button>
-              <button type="button" id="builder-export-json-btn" class="btn btn-ghost">[EXPORT .JSON]</button>
-              <button type="button" id="builder-clear-btn" class="btn btn-danger">[CLEAR RACK]</button>
+              <button type="button" id="builder-export-txt-btn" class="btn btn-ghost btn-sm">Експорт .txt</button>
+              <button type="button" id="builder-export-json-btn" class="btn btn-ghost btn-sm">Експорт .json</button>
+              <button type="button" id="builder-clear-btn" class="btn btn-ghost btn-sm">Очистити</button>
             </div>
 
             <div id="builder-share-output"></div>
@@ -379,27 +390,25 @@ export async function renderBuilderView(container) {
         </div>
       </section>
 
-      <!-- Right Column: Live Compatible Part Picker -->
-      <section class="picker-panel" aria-label="Compatible Part Picker">
+      <!-- Right Column: Compatible Part Picker -->
+      <section class="picker-panel" aria-label="Підбір комплектуючих">
         <div class="panel">
           <div class="panel-header">
             <div class="flex-row" style="gap: 8px;">
-              <span class="panel-title" id="picker-heading">PART PICKER // ${escapeHtml(builderUI.activeSlot.toUpperCase())}</span>
-              <span id="picker-count-badge" class="badge badge-dim">--</span>
+              <span class="panel-title" id="picker-heading">Вибір: ${escapeHtml(activeSlotLabel)}</span>
+              <span id="picker-count-badge" class="badge badge-dim">—</span>
             </div>
-            <label class="checkbox-label" title="Filter candidates via /api/v1/parts/compatible/ against currently installed hardware">
+            <label class="checkbox-label" title="Показувати лише комплектуючі, сумісні з уже обраними">
               <input
                 type="checkbox"
                 id="picker-compat-toggle"
                 ${builderUI.compatibleOnly ? 'checked' : ''}
               />
-              <span>COMPATIBLE ONLY</span>
+              <span>Лише сумісні</span>
             </label>
           </div>
 
           <div class="panel-body">
-            <div id="picker-slot-tabs" class="tab-strip" style="margin-bottom: 12px;"></div>
-
             <div id="picker-mode-notice"></div>
 
             <div class="filter-bar" style="margin-bottom: 12px;">
@@ -407,10 +416,10 @@ export async function renderBuilderView(container) {
                 type="search"
                 id="picker-search-input"
                 class="input"
-                placeholder="Search ${escapeHtml(builderUI.activeSlot)} by title... (press /)"
+                placeholder="Пошук у категорії «${escapeHtml(activeSlotLabel)}»..."
                 value="${escapeHtml(builderUI.search)}"
               />
-              <select id="picker-ordering-select" class="select" aria-label="Sort candidate parts">
+              <select id="picker-ordering-select" class="select" aria-label="Сортування">
                 ${ORDERING_OPTIONS.map(
                   (opt) =>
                     `<option value="${escapeHtml(opt.value)}" ${
@@ -448,7 +457,6 @@ export async function renderBuilderView(container) {
   const pickerHeadingEl = container.querySelector('#picker-heading');
   const pickerCountBadgeEl = container.querySelector('#picker-count-badge');
   const pickerCompatToggleEl = container.querySelector('#picker-compat-toggle');
-  const pickerSlotTabsEl = container.querySelector('#picker-slot-tabs');
   const pickerModeNoticeEl = container.querySelector('#picker-mode-notice');
   const pickerSearchEl = container.querySelector('#picker-search-input');
   const pickerOrderingEl = container.querySelector('#picker-ordering-select');
@@ -470,16 +478,13 @@ export async function renderBuilderView(container) {
       return;
     }
     editingBannerEl.innerHTML = `
-      <div class="panel mb-md" style="border-color: var(--amber-border); background: var(--amber-dim);">
+      <div class="panel mb-md">
         <div class="panel-body flex-between" style="padding: 10px 14px;">
           <div class="flex-row" style="gap: 8px;">
-            <span class="badge badge-amber">EDIT MODE</span>
-            <span class="mono text-amber" style="font-weight: 700;">
-              EDITING BUILD #${escapeHtml(editId)}
-            </span>
+            <span class="badge badge-blue">Редагування збірки #${escapeHtml(editId)}</span>
           </div>
-          <button type="button" id="cancel-edit-btn" class="btn btn-amber btn-sm">
-            [CANCEL EDIT / NEW BUILD]
+          <button type="button" id="cancel-edit-btn" class="btn btn-soft btn-sm">
+            Нова збірка
           </button>
         </div>
       </div>
@@ -492,19 +497,20 @@ export async function renderBuilderView(container) {
         builderUI.lastSavedBuild = null;
         builderUI.page = 1;
       });
-      showToast('Exited edit mode — started a fresh build.', 'info');
+      showToast('Розпочато нову збірку.', 'info');
     });
   }
 
   function renderRackSlots() {
-    const slots = Array.isArray(BUILDER_SLOTS) && BUILDER_SLOTS.length
-      ? BUILDER_SLOTS
-      : ['CPU', 'Motherboard', 'Cooler', 'RAM', 'GPU', 'Storage', 'PSU', 'Case'];
+    const slots =
+      Array.isArray(BUILDER_SLOTS) && BUILDER_SLOTS.length
+        ? BUILDER_SLOTS
+        : ['CPU', 'Motherboard', 'Cooler', 'RAM', 'GPU', 'Storage', 'PSU', 'Case'];
 
     let populatedCount = 0;
     const rowsHtml = slots
-      .map((slotName, idx) => {
-        const slotCode = String(idx + 1).padStart(2, '0');
+      .map((slotName) => {
+        const slotLabel = getSlotLabel(slotName);
         const items = getItemsForSlot(slotName);
         const multi = isMultiSlot(slotName);
         const isActive = builderUI.activeSlot.toLowerCase() === slotName.toLowerCase();
@@ -512,25 +518,21 @@ export async function renderBuilderView(container) {
 
         if (items.length === 0) {
           return `
-            <div class="slot-row empty${isActive ? ' active' : ''}" data-slot-select="${escapeHtml(slotName)}">
+            <div class="slot-row empty${isActive ? ' active' : ''}" data-slot-select="${escapeHtml(slotName)}" style="cursor: pointer;">
               <div class="slot-info">
                 <div class="slot-label">
-                  <span>[${slotCode}] ${escapeHtml(slotName)}</span>
-                  ${multi ? '<span class="badge badge-dim">MULTI</span>' : ''}
-                  ${isActive ? '<span class="badge badge-green">ACTIVE</span>' : ''}
+                  <span>${escapeHtml(slotLabel)}</span>
                 </div>
-                <div class="text-muted mono" style="font-size: 12px;">
-                  -- UNPOPULATED BAY --
-                </div>
+                <div class="text-muted" style="font-size: 12px;">Не обрано</div>
               </div>
               <div class="slot-actions">
                 <button
                   type="button"
-                  class="btn ${isActive ? 'btn-primary' : 'btn-ghost'} btn-sm"
+                  class="btn ${isActive ? 'btn-soft' : 'btn-ghost'} btn-sm"
                   data-action="activate-slot"
                   data-slot="${escapeHtml(slotName)}"
                 >
-                  ${multi ? '[ EMPTY SLOT — ADD ]' : '[ EMPTY SLOT — SELECT ]'}
+                  Обрати →
                 </button>
               </div>
             </div>
@@ -542,28 +544,26 @@ export async function renderBuilderView(container) {
           const part = entry.part;
           const mfr = getPartManufacturerName(part);
           return `
-            <div class="slot-row${isActive ? ' active' : ''}" data-slot-select="${escapeHtml(slotName)}">
+            <div class="slot-row${isActive ? ' active' : ''}" data-slot-select="${escapeHtml(slotName)}" style="cursor: pointer;">
               <div class="slot-info">
                 <div class="slot-label">
-                  <span class="text-green">[${slotCode}] ${escapeHtml(slotName)}</span>
-                  ${mfr ? `<span class="badge badge-dim">${escapeHtml(mfr)}</span>` : ''}
-                  ${isActive ? '<span class="badge badge-green">PICKING</span>' : ''}
+                  <span>${escapeHtml(slotLabel)}</span>
+                  ${mfr ? `<span class="text-secondary" style="font-weight: 400;">· ${escapeHtml(mfr)}</span>` : ''}
                 </div>
                 <div
                   class="slot-part-title"
                   style="cursor: pointer;"
                   data-action="inspect-part"
                   data-part-id="${Number(part.id)}"
-                  title="Inspect component telemetry &amp; reviews"
+                  title="Переглянути характеристики"
                 >
                   ${escapeHtml(part.title)}
                 </div>
                 <div class="flex-row mt-sm" style="gap: 8px;">
                   ${formatPrice(part.price, part.price_uah)}
-                  ${part.specs?.tdp_watts ? `<span class="badge badge-dim">${escapeHtml(part.specs.tdp_watts)}W TDP</span>` : ''}
-                  ${part.specs?.power_watts ? `<span class="badge badge-green">${escapeHtml(part.specs.power_watts)}W PSU</span>` : ''}
+                  ${part.specs?.tdp_watts ? `<span class="badge badge-dim">${escapeHtml(part.specs.tdp_watts)} Вт</span>` : ''}
+                  ${part.specs?.power_watts ? `<span class="badge badge-blue">${escapeHtml(part.specs.power_watts)} Вт</span>` : ''}
                 </div>
-                <div class="mt-sm">${renderSpecBadges(part.specs, 3)}</div>
               </div>
               <div class="slot-actions">
                 <button
@@ -571,18 +571,19 @@ export async function renderBuilderView(container) {
                   class="btn btn-ghost btn-sm"
                   data-action="activate-slot"
                   data-slot="${escapeHtml(slotName)}"
-                  title="Swap component in this slot"
+                  title="Замінити комплектуюче"
                 >
-                  [SWAP]
+                  Замінити
                 </button>
                 <button
                   type="button"
-                  class="btn btn-danger btn-sm"
+                  class="btn btn-ghost btn-sm"
                   data-action="remove-part"
                   data-part-id="${Number(part.id)}"
-                  title="Remove component from rack"
+                  aria-label="Прибрати зі збірки"
+                  title="Прибрати зі збірки"
                 >
-                  [X]
+                  ×
                 </button>
               </div>
             </div>
@@ -595,7 +596,6 @@ export async function renderBuilderView(container) {
           .map((entry) => {
             const part = entry.part;
             const qty = Math.max(1, Number(entry.quantity) || 1);
-            const mfr = getPartManufacturerName(part);
             const lineUsd = Number(part.price || 0) * qty;
             const lineUah =
               part.price_uah !== undefined && part.price_uah !== null
@@ -603,52 +603,50 @@ export async function renderBuilderView(container) {
                 : null;
             return `
               <div
-                style="padding: 7px 9px; margin-top: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);"
+                style="padding: 8px 10px; margin-top: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);"
               >
-                <div class="flex-between" style="align-items: flex-start;">
+                <div class="flex-between" style="align-items: center; gap: 8px;">
                   <div style="min-width: 0; flex: 1;">
                     <div
                       class="slot-part-title"
-                      style="cursor: pointer; font-size: 12px;"
+                      style="cursor: pointer; font-size: 13px;"
                       data-action="inspect-part"
                       data-part-id="${Number(part.id)}"
-                      title="Inspect component telemetry &amp; reviews"
+                      title="Переглянути характеристики"
                     >
                       ${escapeHtml(part.title)}
                     </div>
                     <div class="flex-row" style="gap: 6px; margin-top: 4px;">
-                      ${mfr ? `<span class="badge badge-dim">${escapeHtml(mfr)}</span>` : ''}
                       ${formatPrice(lineUsd, lineUah)}
-                      ${qty > 1 ? `<span class="text-muted" style="font-size: 11px;">(×${qty})</span>` : ''}
                     </div>
-                    <div style="margin-top: 4px;">${renderSpecBadges(part.specs, 3)}</div>
                   </div>
                   <div class="slot-actions">
-                    <div class="qty-ctrl" role="group" aria-label="Quantity for ${escapeHtml(part.title)}">
+                    <div class="qty-ctrl" role="group" aria-label="Кількість для ${escapeHtml(part.title)}">
                       <button
                         type="button"
                         data-action="qty-dec"
                         data-part-id="${Number(part.id)}"
                         data-qty="${qty}"
-                        title="Decrease quantity"
-                      >-</button>
+                        title="Зменшити кількість"
+                      >−</button>
                       <span>${qty}</span>
                       <button
                         type="button"
                         data-action="qty-inc"
                         data-part-id="${Number(part.id)}"
                         data-qty="${qty}"
-                        title="Increase quantity"
+                        title="Збільшити кількість"
                       >+</button>
                     </div>
                     <button
                       type="button"
-                      class="btn btn-danger btn-sm"
+                      class="btn btn-ghost btn-sm"
                       data-action="remove-part"
                       data-part-id="${Number(part.id)}"
-                      title="Remove component"
+                      aria-label="Прибрати зі збірки"
+                      title="Прибрати зі збірки"
                     >
-                      [X]
+                      ×
                     </button>
                   </div>
                 </div>
@@ -658,13 +656,12 @@ export async function renderBuilderView(container) {
           .join('');
 
         return `
-          <div class="slot-row${isActive ? ' active' : ''}" data-slot-select="${escapeHtml(slotName)}">
+          <div class="slot-row${isActive ? ' active' : ''}" data-slot-select="${escapeHtml(slotName)}" style="cursor: pointer;">
             <div class="slot-info" style="width: 100%;">
               <div class="flex-between">
                 <div class="slot-label" style="margin-bottom: 0;">
-                  <span class="text-green">[${slotCode}] ${escapeHtml(slotName)}</span>
-                  <span class="badge badge-amber">×${totalUnits}</span>
-                  ${isActive ? '<span class="badge badge-green">PICKING</span>' : ''}
+                  <span>${escapeHtml(slotLabel)}</span>
+                  <span class="badge badge-blue">×${totalUnits}</span>
                 </div>
                 <button
                   type="button"
@@ -672,7 +669,7 @@ export async function renderBuilderView(container) {
                   data-action="activate-slot"
                   data-slot="${escapeHtml(slotName)}"
                 >
-                  [+ ADD ANOTHER]
+                  + Додати ще
                 </button>
               </div>
               ${subItemsHtml}
@@ -682,8 +679,8 @@ export async function renderBuilderView(container) {
       })
       .join('');
 
-    rackSummaryEl.textContent = `${populatedCount} / ${slots.length} POPULATED`;
-    rackSummaryEl.className = `badge ${populatedCount > 0 ? 'badge-green' : 'badge-dim'}`;
+    rackSummaryEl.textContent = `${populatedCount} / ${slots.length}`;
+    rackSummaryEl.className = `badge ${populatedCount > 0 ? 'badge-blue' : 'badge-dim'}`;
     rackSlotsEl.innerHTML = rowsHtml;
   }
 
@@ -701,50 +698,50 @@ export async function renderBuilderView(container) {
     // Compatibility Status Badge
     if (items.length === 0) {
       compatBadgeEl.className = 'badge badge-dim';
-      compatBadgeEl.textContent = '[IDLE // ADD COMPONENTS]';
+      compatBadgeEl.textContent = 'Додайте деталі';
     } else if (builderUI.checkLoading) {
-      compatBadgeEl.className = 'badge badge-amber';
-      compatBadgeEl.textContent = '[SCAN // VERIFYING...]';
+      compatBadgeEl.className = 'badge badge-blue';
+      compatBadgeEl.textContent = 'Перевірка…';
     } else if (builderUI.checkError) {
       compatBadgeEl.className = 'badge badge-red';
-      compatBadgeEl.textContent = '[ERR // CHECK FAILED]';
+      compatBadgeEl.textContent = 'Помилка перевірки';
     } else if (check && check.is_compatible) {
       compatBadgeEl.className = 'badge badge-green';
-      compatBadgeEl.textContent = '[PASS // ALL CHECKS OK]';
+      compatBadgeEl.textContent = 'Сумісна збірка';
     } else if (check && !check.is_compatible) {
       compatBadgeEl.className = 'badge badge-red';
-      compatBadgeEl.textContent = '[FAIL // COMPATIBILITY CONFLICT]';
+      compatBadgeEl.textContent = 'Є несумісність';
     } else {
       compatBadgeEl.className = 'badge badge-dim';
-      compatBadgeEl.textContent = '[IDLE // ADD COMPONENTS]';
+      compatBadgeEl.textContent = 'Додайте деталі';
     }
 
-    // Telemetry Cards
+    // 3 Metric Boxes
     telemetryMetricsEl.innerHTML = `
       <div class="telemetry-card">
-        <span class="telemetry-label">ESTIMATED TOTAL</span>
+        <span class="telemetry-label">Загальна ціна</span>
         <div class="telemetry-value" style="font-size: 15px;">
           ${formatPrice(totalPrice, totalPriceUah)}
         </div>
       </div>
       <div class="telemetry-card">
-        <span class="telemetry-label">TOTAL SYSTEM TDP</span>
-        <div class="telemetry-value ${totalTdp > 0 ? 'text-amber' : 'text-muted'}">
-          ${escapeHtml(totalTdp)} W
+        <span class="telemetry-label">Споживання (TDP)</span>
+        <div class="telemetry-value ${totalTdp > 0 ? '' : 'text-muted'}">
+          ${escapeHtml(totalTdp)} Вт
         </div>
       </div>
       <div class="telemetry-card">
-        <span class="telemetry-label">RECOMMENDED PSU (+20%)</span>
-        <div class="telemetry-value ${recPsu > 0 ? 'text-green' : 'text-muted'}">
-          ${escapeHtml(recPsu)} W
+        <span class="telemetry-label">Рекомендований БЖ (+20%)</span>
+        <div class="telemetry-value ${recPsu > 0 ? '' : 'text-muted'}">
+          ${escapeHtml(recPsu)} Вт
         </div>
       </div>
     `;
 
-    // Visual PSU Load Meter
+    // PSU Load Bar
     let fillPct = 0;
     let fillClass = '';
-    let meterStatusText = 'IDLE — 0W DRAW';
+    let meterStatusText = 'Додайте компоненти для розрахунку живлення';
     let meterStatusClass = 'text-muted';
 
     if (psuWatts) {
@@ -753,27 +750,27 @@ export async function renderBuilderView(container) {
       if (psuWatts < recPsu || totalTdp > psuWatts) {
         fillClass = 'danger';
         meterStatusClass = 'text-red';
-        meterStatusText = `OVERLOAD: ${totalTdp}W TDP / ${psuWatts}W PSU (NEED >= ${recPsu}W)`;
+        meterStatusText = `Перевантаження: ${totalTdp} Вт / ${psuWatts} Вт (потрібно від ${recPsu} Вт)`;
       } else if (psuWatts < Math.ceil(recPsu * 1.15) || rawLoadPct >= 75) {
         fillClass = 'warn';
         meterStatusClass = 'text-amber';
-        meterStatusText = `TIGHT RESERVE: ${rawLoadPct}% LOAD (${totalTdp}W / ${psuWatts}W PSU)`;
+        meterStatusText = `Навантаження ${rawLoadPct}% (${totalTdp} Вт / ${psuWatts} Вт) — мінімальний запас`;
       } else {
         fillClass = '';
         meterStatusClass = 'text-green';
-        meterStatusText = `SUFFICIENT HEADROOM: ${rawLoadPct}% LOAD (${totalTdp}W / ${psuWatts}W PSU)`;
+        meterStatusText = `Оптимальний запас: ${rawLoadPct}% (${totalTdp} Вт / ${psuWatts} Вт)`;
       }
     } else if (totalTdp > 0) {
       fillPct = Math.min(100, Math.round((totalTdp / Math.max(recPsu, 1)) * 100));
       fillClass = 'warn';
       meterStatusClass = 'text-amber';
-      meterStatusText = `NO PSU SELECTED — DRAW ${totalTdp}W (SELECT >= ${recPsu}W PSU)`;
+      meterStatusText = `Блок живлення не обрано — рекомендується від ${recPsu} Вт`;
     }
 
     psuMeterWrapEl.innerHTML = `
-      <div class="flex-between" style="font-size: 11px; margin-bottom: 4px;">
-        <span class="telemetry-label">PSU LOAD TELEMETRY</span>
-        <span class="mono ${meterStatusClass}" style="font-weight: 700;">
+      <div class="flex-between" style="font-size: 12px; margin-bottom: 6px;">
+        <span class="text-secondary">Навантаження БЖ</span>
+        <span class="${meterStatusClass}" style="font-weight: 600;">
           ${escapeHtml(meterStatusText)}
         </span>
       </div>
@@ -782,33 +779,29 @@ export async function renderBuilderView(container) {
       </div>
     `;
 
-    // Diagnostic Log Console
+    // Compatibility Messages
     if (items.length === 0) {
       compatLogEl.innerHTML = `
         <div class="compat-line text-muted">
-          &gt; [IDLE] Rack is empty. Select components from the Part Picker to run live compatibility diagnostics.
+          Оберіть комплектуючі праворуч, щоб автоматично перевірити їхню сумісність.
         </div>
       `;
     } else if (builderUI.checkLoading) {
       compatLogEl.innerHTML = `
-        <div class="compat-line warn">
-          &gt; [SCAN] Running compatibility check across ${items.length} installed module(s)...
+        <div class="compat-line text-secondary">
+          Перевіряємо сумісність обраних комплектуючих…
         </div>
       `;
     } else if (builderUI.checkError) {
       compatLogEl.innerHTML = `
         <div class="compat-line err">
-          &gt; [ERR] ${escapeHtml(builderUI.checkError)}
+          ${escapeHtml(builderUI.checkError)}
         </div>
       `;
     } else if (check && check.is_compatible) {
-      const unitCount = items.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
       compatLogEl.innerHTML = `
         <div class="compat-line ok">
-          &gt; [OK] No compatibility issues detected across selected hardware.
-        </div>
-        <div class="compat-line text-secondary" style="font-size: 11px;">
-          &gt; [TELEMETRY] ${unitCount} component unit(s) verified | Draw: ${escapeHtml(totalTdp)}W | Min PSU (+20%): ${escapeHtml(recPsu)}W
+          ✓ Усі обрані комплектуючі сумісні між собою.
         </div>
       `;
     } else if (check && Array.isArray(check.errors) && check.errors.length > 0) {
@@ -816,15 +809,15 @@ export async function renderBuilderView(container) {
         .map(
           (errMsg) => `
             <div class="compat-line err">
-              &gt; [ERR] ${escapeHtml(errMsg)}
+              • ${escapeHtml(errMsg)}
             </div>
           `
         )
         .join('');
     } else {
       compatLogEl.innerHTML = `
-        <div class="compat-line warn">
-          &gt; [WARN] Diagnostics pending.
+        <div class="compat-line text-muted">
+          Очікування результатів перевірки…
         </div>
       `;
     }
@@ -838,18 +831,18 @@ export async function renderBuilderView(container) {
 
     const editId = state.builder.editingBuildId;
     if (builderUI.saving) {
-      saveBtnEl.textContent = editId ? `[UPDATING #${editId}...]` : '[SAVING BUILD...]';
+      saveBtnEl.textContent = editId ? 'Оновлення…' : 'Збереження…';
       saveBtnEl.disabled = true;
     } else {
-      saveBtnEl.textContent = editId ? `[UPDATE BUILD #${editId}]` : '[SAVE BUILD]';
+      saveBtnEl.textContent = editId ? 'Оновити збірку' : 'Зберегти збірку';
       saveBtnEl.disabled = false;
     }
 
     const authed = isAuthenticated();
     authHintEl.textContent = authed
-      ? `OP: ${state.auth?.user?.username || 'AUTHED'}`
-      : 'GUEST // LOGIN TO SAVE';
-    authHintEl.className = `badge ${authed ? 'badge-green' : 'badge-amber'}`;
+      ? state.auth?.user?.username || 'Авторизовано'
+      : 'Увійдіть для збереження';
+    authHintEl.className = `badge ${authed ? 'badge-blue' : 'badge-dim'}`;
 
     const hasItems = state.builder.items.length > 0;
     exportTxtBtnEl.disabled = !hasItems;
@@ -870,68 +863,46 @@ export async function renderBuilderView(container) {
     )}`;
     shareOutputEl.innerHTML = `
       <div class="share-bar mt-sm">
-        <span class="badge badge-green">SAVED #${escapeHtml(saved.id)}</span>
+        <span class="badge badge-green">Збережено</span>
         <code title="${escapeHtml(shareUrl)}">${escapeHtml(shareUrl)}</code>
-        <button type="button" id="copy-saved-share-btn" class="btn btn-primary btn-sm">[COPY LINK]</button>
-        <a href="#/share/${encodeURIComponent(saved.share_token)}" class="btn btn-ghost btn-sm">[OPEN]</a>
+        <button type="button" id="copy-saved-share-btn" class="btn btn-soft btn-sm">Копіювати посилання</button>
+        <a href="#/share/${encodeURIComponent(saved.share_token)}" class="btn btn-ghost btn-sm">Відкрити</a>
       </div>
     `;
     shareOutputEl.querySelector('#copy-saved-share-btn')?.addEventListener('click', () => {
-      copyToClipboard(shareUrl, 'Share link copied to clipboard!');
+      copyToClipboard(shareUrl, 'Посилання скопійовано!');
     });
   }
 
-  function renderPickerSlotTabs() {
-    const slots = Array.isArray(BUILDER_SLOTS) && BUILDER_SLOTS.length
-      ? BUILDER_SLOTS
-      : ['CPU', 'Motherboard', 'Cooler', 'RAM', 'GPU', 'Storage', 'PSU', 'Case'];
-
-    pickerSlotTabsEl.innerHTML = slots
-      .map((slotName) => {
-        const active = builderUI.activeSlot.toLowerCase() === slotName.toLowerCase();
-        const count = getItemsForSlot(slotName).reduce((s, it) => s + (Number(it.quantity) || 1), 0);
-        return `
-          <button
-            type="button"
-            class="tab-btn${active ? ' active' : ''}"
-            data-picker-tab="${escapeHtml(slotName)}"
-            style="padding: 6px 10px; font-size: 11px;"
-          >
-            ${escapeHtml(slotName)}${count > 0 ? ` (${count})` : ''}
-          </button>
-        `;
-      })
-      .join('');
-
-    pickerHeadingEl.textContent = `PART PICKER // ${builderUI.activeSlot.toUpperCase()}`;
-    pickerSearchEl.placeholder = `Search ${builderUI.activeSlot} by title...`;
+  function renderPickerHeader() {
+    const label = getSlotLabel(builderUI.activeSlot);
+    pickerHeadingEl.textContent = `Вибір: ${label}`;
+    pickerSearchEl.placeholder = `Пошук у категорії «${label}»...`;
 
     if (builderUI.compatibleOnly) {
       pickerModeNoticeEl.innerHTML = '';
     } else {
       pickerModeNoticeEl.innerHTML = `
-        <div class="compat-line warn mb-sm" style="font-size: 11px;">
-          &gt; [OVERRIDE] Compatibility filter disabled — showing ALL ${escapeHtml(
-            builderUI.activeSlot
-          )} parts so you can test conflict diagnostics.
+        <div class="compat-line warn mb-sm" style="font-size: 12px;">
+          Фільтр сумісності вимкнено — показані всі товари категорії «${escapeHtml(label)}».
         </div>
       `;
     }
   }
 
   function renderPickerList() {
+    const slotLabel = getSlotLabel(builderUI.activeSlot);
+
     if (builderUI.pickerLoading) {
-      pickerCountBadgeEl.textContent = 'SCANNING';
-      pickerCountBadgeEl.className = 'badge badge-amber';
-      pickerResultsEl.innerHTML = `<div class="loading-state">QUERYING ${escapeHtml(
-        builderUI.activeSlot.toUpperCase()
-      )} INVENTORY</div>`;
+      pickerCountBadgeEl.textContent = 'Пошук…';
+      pickerCountBadgeEl.className = 'badge badge-dim';
+      pickerResultsEl.innerHTML = '<div class="loading-state">Завантаження комплектуючих…</div>';
       pickerPaginationEl.innerHTML = '';
       return;
     }
 
     if (builderUI.pickerError) {
-      pickerCountBadgeEl.textContent = 'ERROR';
+      pickerCountBadgeEl.textContent = 'Помилка';
       pickerCountBadgeEl.className = 'badge badge-red';
       pickerResultsEl.innerHTML = `
         <div class="error-box">${escapeHtml(builderUI.pickerError)}</div>
@@ -944,18 +915,20 @@ export async function renderBuilderView(container) {
     const parts = Array.isArray(pageData?.data) ? pageData.data : [];
     const total = Number(pageData?.total_items ?? parts.length);
 
-    pickerCountBadgeEl.textContent = `${total} ${builderUI.compatibleOnly ? 'COMPAT' : 'TOTAL'}`;
-    pickerCountBadgeEl.className = `badge ${total > 0 ? 'badge-green' : 'badge-amber'}`;
+    pickerCountBadgeEl.textContent = builderUI.compatibleOnly
+      ? `${total} сумісних`
+      : `${total} усього`;
+    pickerCountBadgeEl.className = `badge ${total > 0 ? 'badge-blue' : 'badge-dim'}`;
 
     if (parts.length === 0) {
       pickerResultsEl.innerHTML = `
         <div class="empty-state">
-          <div>NO ${builderUI.compatibleOnly ? 'COMPATIBLE ' : ''}${escapeHtml(
-            builderUI.activeSlot.toUpperCase()
-          )} COMPONENTS FOUND</div>
+          <div>У категорії «${escapeHtml(slotLabel)}» ${
+            builderUI.compatibleOnly ? 'сумісних ' : ''
+          }товарів не знайдено.</div>
           ${
             builderUI.compatibleOnly && state.builder.items.length > 0
-              ? `<div class="mt-sm text-muted">Try adjusting search filters or disable "COMPATIBLE ONLY" to inspect all parts.</div>`
+              ? '<div class="mt-sm text-muted">Спробуйте змінити пошуковий запит або вимкнути «Лише сумісні».</div>'
               : ''
           }
         </div>
@@ -968,29 +941,33 @@ export async function renderBuilderView(container) {
     const hasCurrentSingle = !multi && getItemsForSlot(builderUI.activeSlot).length > 0;
 
     pickerResultsEl.innerHTML = `
-      <div style="display: flex; flex-direction: column; gap: 8px;">
+      <div style="display: flex; flex-direction: column; gap: 10px;">
         ${parts
           .map((part) => {
             const mfr = getPartManufacturerName(part);
             const inRackQty = getPartQtyInRack(part.id);
-            let btnLabel = multi ? '[+ ADD]' : hasCurrentSingle ? '[SWAP]' : '[SELECT]';
+
+            let btnLabel = multi ? 'Додати' : hasCurrentSingle ? 'Замінити' : 'Обрати';
             let btnClass = 'btn-primary';
+            let btnDisabled = false;
+
             if (multi && inRackQty > 0) {
-              btnLabel = `[+ ADD] (×${inRackQty})`;
-              btnClass = 'btn-amber';
+              btnLabel = `Додати (×${inRackQty})`;
+              btnClass = 'btn-soft';
             } else if (!multi && inRackQty > 0) {
-              btnLabel = '[INSTALLED]';
-              btnClass = 'btn-ghost';
+              btnLabel = 'Обрано ✓';
+              btnClass = 'btn-soft';
+              btnDisabled = true;
             }
 
             return `
-              <article class="part-card" style="padding: 10px 12px; gap: 7px;">
+              <article class="part-card" style="padding: 12px 14px; gap: 8px;">
                 <div class="part-card-head">
                   <div class="flex-row" style="gap: 6px;">
-                    ${mfr ? `<span class="badge badge-dim">${escapeHtml(mfr)}</span>` : ''}
+                    ${mfr ? `<span class="text-secondary" style="font-size: 12px; font-weight: 500;">${escapeHtml(mfr)}</span>` : ''}
                     ${
                       inRackQty > 0
-                        ? `<span class="badge badge-green">IN RACK${inRackQty > 1 ? ` ×${inRackQty}` : ''}</span>`
+                        ? `<span class="badge badge-blue">У збірці${inRackQty > 1 ? ` ×${inRackQty}` : ''}</span>`
                         : ''
                     }
                   </div>
@@ -1002,33 +979,26 @@ export async function renderBuilderView(container) {
                   style="font-size: 14px;"
                   data-action="inspect-part"
                   data-part-id="${Number(part.id)}"
+                  role="button"
+                  tabindex="0"
+                  title="Переглянути характеристики та відгуки"
                 >
                   ${escapeHtml(part.title)}
                 </div>
 
-                ${renderSpecBadges(part.specs, 4)}
+                ${renderSpecBadges(part.specs, 3)}
 
                 <div class="part-card-footer" style="padding-top: 8px;">
                   <div>${formatPrice(part.price, part.price_uah)}</div>
-                  <div class="btn-group">
-                    <button
-                      type="button"
-                      class="btn btn-ghost btn-sm"
-                      data-action="inspect-part"
-                      data-part-id="${Number(part.id)}"
-                    >
-                      [INFO]
-                    </button>
-                    <button
-                      type="button"
-                      class="btn ${btnClass} btn-sm"
-                      data-action="pick-part"
-                      data-part-id="${Number(part.id)}"
-                      ${!multi && inRackQty > 0 ? 'disabled' : ''}
-                    >
-                      ${btnLabel}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    class="btn ${btnClass} btn-sm"
+                    data-action="pick-part"
+                    data-part-id="${Number(part.id)}"
+                    ${btnDisabled ? 'disabled' : ''}
+                  >
+                    ${btnLabel}
+                  </button>
                 </div>
               </article>
             `;
@@ -1042,7 +1012,7 @@ export async function renderBuilderView(container) {
       builderUI.page = nextPage;
       fetchPickerParts();
     });
-    pickerPaginationEl.appendChild(paginationNode);
+    if (paginationNode) pickerPaginationEl.appendChild(paginationNode);
   }
 
   /* ------------------------------------------------------------------------
@@ -1091,7 +1061,7 @@ export async function renderBuilderView(container) {
     builderUI.pickerLoading = true;
     builderUI.pickerError = '';
     if (isMounted()) {
-      renderPickerSlotTabs();
+      renderPickerHeader();
       renderPickerList();
     }
 
@@ -1126,7 +1096,6 @@ export async function renderBuilderView(container) {
             category: categoryId,
           });
         } else {
-          // Fallback if categories list unavailable
           data = await api.getCompatibleParts({
             ...baseParams,
             category: builderUI.activeSlot,
@@ -1184,7 +1153,7 @@ export async function renderBuilderView(container) {
     builderUI.activeSlot = slotName;
     builderUI.page = 1;
     renderRackSlots();
-    renderPickerSlotTabs();
+    renderPickerHeader();
     fetchPickerParts();
   }
 
@@ -1243,16 +1212,10 @@ export async function renderBuilderView(container) {
     }
   });
 
-  pickerSlotTabsEl.addEventListener('click', (e) => {
-    const tab = e.target.closest('[data-picker-tab]');
-    if (!tab) return;
-    selectActiveSlot(tab.dataset.pickerTab);
-  });
-
   pickerCompatToggleEl.addEventListener('change', () => {
     builderUI.compatibleOnly = pickerCompatToggleEl.checked;
     builderUI.page = 1;
-    renderPickerSlotTabs();
+    renderPickerHeader();
     fetchPickerParts();
   });
 
@@ -1291,7 +1254,17 @@ export async function renderBuilderView(container) {
         addBuilderPart(part);
         builderUI.page = 1;
       });
-      showToast(`Installed ${part.title}`, 'success');
+      showToast(`Додано: ${part.title}`, 'success');
+    }
+  });
+
+  pickerResultsEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      const titleEl = e.target.closest('.part-card-title[data-action="inspect-part"]');
+      if (titleEl) {
+        e.preventDefault();
+        inspectPart(Number(titleEl.dataset.partId));
+      }
     }
   });
 
@@ -1317,25 +1290,25 @@ export async function renderBuilderView(container) {
 
   saveBtnEl.addEventListener('click', async () => {
     if (!isAuthenticated()) {
-      showToast('Authentication required to save builds. Please sign in.', 'warning');
+      showToast('Увійдіть в акаунт, щоб зберегти збірку.', 'warning');
       window.dispatchEvent(new CustomEvent('rigos:open-auth'));
       return;
     }
 
     if (state.builder.items.length === 0) {
-      showToast('Add at least one hardware component before saving.', 'warning');
+      showToast('Додайте хоча б одне комплектуюче перед збереженням.', 'warning');
       return;
     }
 
     const title = titleInputEl.value.trim();
     if (!title) {
-      showToast('Please enter a build designation (title).', 'warning');
+      showToast('Введіть назву збірки.', 'warning');
       titleInputEl.focus();
       return;
     }
 
     if (builderUI.checkResult && !builderUI.checkResult.is_compatible) {
-      showToast('Resolve compatibility conflicts before saving this build.', 'error');
+      showToast('Усуньте проблеми сумісності перед збереженням збірки.', 'error');
       return;
     }
 
@@ -1356,15 +1329,20 @@ export async function renderBuilderView(container) {
       let saved;
       if (editId) {
         saved = await api.updateBuild(editId, payload);
-        showToast(`Build #${saved.id} "${saved.title}" updated!`, 'success');
+        showToast(`Збірку «${saved.title}» оновлено!`, 'success');
       } else {
         saved = await api.createBuild(payload);
-        setBuilderMeta({
-          editingBuildId: saved.id,
-          title: saved.title,
-          is_public: saved.is_public,
-        });
-        showToast(`Build #${saved.id} "${saved.title}" saved!`, 'success');
+        internalSyncing = true;
+        try {
+          setBuilderMeta({
+            editingBuildId: saved.id,
+            title: saved.title,
+            is_public: saved.is_public,
+          });
+        } finally {
+          internalSyncing = false;
+        }
+        showToast(`Збірку «${saved.title}» збережено!`, 'success');
       }
       builderUI.lastSavedBuild = saved;
     } catch (err) {
@@ -1380,7 +1358,7 @@ export async function renderBuilderView(container) {
 
   exportTxtBtnEl.addEventListener('click', () => {
     if (state.builder.items.length === 0) {
-      showToast('Rack is empty — nothing to export.', 'warning');
+      showToast('Збірка порожня — немає чого експортувати.', 'warning');
       return;
     }
     exportBuildTxt(buildExportSnapshot());
@@ -1388,7 +1366,7 @@ export async function renderBuilderView(container) {
 
   exportJsonBtnEl.addEventListener('click', () => {
     if (state.builder.items.length === 0) {
-      showToast('Rack is empty — nothing to export.', 'warning');
+      showToast('Збірка порожня — немає чого експортувати.', 'warning');
       return;
     }
     exportBuildJson(buildExportSnapshot());
@@ -1402,7 +1380,7 @@ export async function renderBuilderView(container) {
       builderUI.lastSavedBuild = null;
       builderUI.page = 1;
     });
-    showToast('Hardware rack cleared.', 'info');
+    showToast('Збірку очищено.', 'info');
   });
 
   // Subscribe to currency, auth, or external builder updates (e.g. from Part Detail modal)
@@ -1444,6 +1422,6 @@ export async function renderBuilderView(container) {
   renderRackSlots();
   renderTelemetryAndDiagnostics();
   syncMetaControls();
-  renderPickerSlotTabs();
+  renderPickerHeader();
   await Promise.all([runCompatibilityCheck(), fetchPickerParts()]);
 }

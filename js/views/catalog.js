@@ -1,7 +1,5 @@
 /**
- * RIG//OS Hardware Catalog & Part Reviews View
- * Provides live filtering, category chips, grid/table switching,
- * builder/compare quick-actions, and the Part Inspection + Reviews modal.
+ * Каталог комплектуючих та модальне вікно деталей/відгуків
  */
 
 import { api } from '../api.js';
@@ -26,17 +24,38 @@ import {
   renderRatingBar,
 } from '../ui.js';
 
+const CATEGORY_PLURAL_UK = {
+  cpu: 'Процесори',
+  motherboard: 'Материнські плати',
+  cooler: 'Охолодження',
+  ram: "Оперативна пам'ять",
+  gpu: 'Відеокарти',
+  storage: 'Накопичувачі',
+  psu: 'Блоки живлення',
+  case: 'Корпуси',
+};
+
+const CATEGORY_SINGULAR_UK = {
+  cpu: 'Процесор',
+  motherboard: 'Материнська плата',
+  cooler: 'Охолодження',
+  ram: "Оперативна пам'ять",
+  gpu: 'Відеокарта',
+  storage: 'Накопичувач',
+  psu: 'Блок живлення',
+  case: 'Корпус',
+};
+
 const ORDERING_OPTIONS = [
-  { value: '', label: 'ID ASC' },
-  { value: 'price', label: 'PRICE LOW -> HIGH' },
-  { value: '-price', label: 'PRICE HIGH -> LOW' },
-  { value: '-rating', label: 'RATING HIGH -> LOW' },
-  { value: 'rating', label: 'RATING LOW -> HIGH' },
-  { value: 'title', label: 'TITLE A -> Z' },
-  { value: '-created_at', label: 'NEWEST' },
+  { value: '', label: 'За замовчуванням' },
+  { value: 'price', label: 'Спочатку дешевші' },
+  { value: '-price', label: 'Спочатку дорожчі' },
+  { value: '-rating', label: 'Найвищий рейтинг' },
+  { value: 'title', label: 'За назвою А–Я' },
+  { value: '-created_at', label: 'Новіші' },
 ];
 
-const LIMIT_OPTIONS = [12, 24, 48];
+const CATALOG_PAGE_LIMIT = 12;
 const REVIEWS_PAGE_LIMIT = 6;
 
 /**
@@ -48,11 +67,26 @@ const catalogState = {
   manufacturer: '',
   ordering: '',
   page: 1,
-  limit: 12,
-  viewMode: 'grid', // 'grid' | 'table'
 };
 
 let activeRequestSeq = 0;
+
+function formatCountUk(count, [one, few, many]) {
+  const n = Math.abs(Number(count) || 0);
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 19) return `${n} ${many}`;
+  if (mod10 === 1) return `${n} ${one}`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} ${few}`;
+  return `${n} ${many}`;
+}
+
+function localizeCategoryName(rawName, plural = false) {
+  if (!rawName) return 'Інше';
+  const key = String(rawName).trim().toLowerCase();
+  const dict = plural ? CATEGORY_PLURAL_UK : CATEGORY_SINGULAR_UK;
+  return dict[key] || String(rawName);
+}
 
 function getBuilderQuantity(partId) {
   const items = state.builder?.items;
@@ -71,12 +105,21 @@ function isPartInCompare(partId) {
   return ids.some((id) => Number(id) === pid);
 }
 
+function hasActiveFilters() {
+  return Boolean(
+    catalogState.search.trim() ||
+      catalogState.category ||
+      catalogState.manufacturer ||
+      catalogState.ordering
+  );
+}
+
 function formatTimestamp(iso) {
-  if (!iso) return '--';
+  if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
   const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function sanitizeExternalUrl(rawUrl) {
@@ -101,15 +144,15 @@ function sanitizeExternalUrl(rawUrl) {
 }
 
 function getCategoryName(part) {
-  if (!part) return 'UNKNOWN';
-  if (typeof part.category === 'string') return part.category;
-  return part.category?.name || 'UNKNOWN';
+  if (!part) return 'Інше';
+  const raw = typeof part.category === 'string' ? part.category : part.category?.name;
+  return localizeCategoryName(raw, false);
 }
 
 function getManufacturerName(part) {
-  if (!part) return '--';
+  if (!part) return '';
   if (typeof part.manufacturer === 'string') return part.manufacturer;
-  return part.manufacturer?.name || '--';
+  return part.manufacturer?.name || '';
 }
 
 function handleAddToBuilder(part) {
@@ -118,8 +161,8 @@ function handleAddToBuilder(part) {
   const qty = getBuilderQuantity(part.id);
   showToast(
     qty > 1
-      ? `Builder Rack: "${part.title}" quantity updated (×${qty}).`
-      : `Added "${part.title}" to Builder Rack.`,
+      ? `У збірці: «${part.title}» (×${qty})`
+      : `Додано в збірку: «${part.title}»`,
     'success'
   );
 }
@@ -129,40 +172,19 @@ function handleToggleCompare(part) {
   const res = toggleComparePart(part);
   if (!res || res.ok === false) {
     showToast(
-      res?.message || 'Comparison only supports parts from the same category.',
+      res?.action === 'mismatch'
+        ? 'Порівнювати можна лише товари однієї категорії. Очистіть список порівняння.'
+        : res?.message || 'Порівнювати можна лише товари однієї категорії.',
       'warning'
     );
     return false;
   }
   if (res.action === 'added') {
-    showToast(`Added "${part.title}" to comparison queue.`, 'success');
+    showToast(`Додано до порівняння: «${part.title}»`, 'success');
   } else if (res.action === 'removed') {
-    showToast(`Removed "${part.title}" from comparison queue.`, 'info');
+    showToast(`Прибрано з порівняння: «${part.title}»`, 'info');
   }
   return true;
-}
-
-function getCardHighlightStyle(inBuilder, inCompare) {
-  if (inBuilder && inCompare) {
-    return 'border-color: var(--green); box-shadow: inset 3px 0 0 var(--amber);';
-  }
-  if (inBuilder) {
-    return 'border-color: var(--green-border); box-shadow: inset 3px 0 0 var(--green);';
-  }
-  if (inCompare) {
-    return 'border-color: var(--amber-border); box-shadow: inset 3px 0 0 var(--amber);';
-  }
-  return '';
-}
-
-function getRowHighlightStyle(inBuilder, inCompare) {
-  if (inBuilder) {
-    return 'box-shadow: inset 3px 0 0 var(--green); background: rgba(57, 255, 136, 0.04);';
-  }
-  if (inCompare) {
-    return 'box-shadow: inset 3px 0 0 var(--amber); background: rgba(255, 176, 0, 0.04);';
-  }
-  return '';
 }
 
 function buildPartCardHtml(part) {
@@ -171,30 +193,29 @@ function buildPartCardHtml(part) {
   const inCompare = isPartInCompare(part.id);
   const catName = getCategoryName(part);
   const mfrName = getManufacturerName(part);
-  const cardStyle = getCardHighlightStyle(inBuilder, inCompare);
 
-  const rackLabel = inBuilder
+  const builderLabel = inBuilder
     ? qty > 1
-      ? `[✓ RACK ×${qty}]`
-      : '[✓ RACK]'
-    : '[+ RACK]';
-  const cmpLabel = inCompare ? '[✓ CMP]' : '[CMP]';
+      ? `У збірці (×${qty})`
+      : 'У збірці ✓'
+    : 'У збірку';
+  const compareLabel = inCompare ? 'У порівнянні ✓' : 'Порівняти';
 
   return `
     <article
       class="part-card"
       data-part-id="${Number(part.id)}"
-      ${cardStyle ? `style="${cardStyle}"` : ''}
     >
       <div class="part-card-head">
-        <div class="flex-row" style="gap: 5px;">
-          <span class="badge badge-green">${escapeHtml(catName)}</span>
-          <span class="badge badge-dim">${escapeHtml(mfrName)}</span>
+        <div class="flex-row" style="gap: 6px; min-width: 0;">
+          <span class="badge badge-blue">${escapeHtml(catName)}</span>
+          ${
+            mfrName
+              ? `<span class="text-secondary" style="font-size: 12px; font-weight: 500;">${escapeHtml(mfrName)}</span>`
+              : ''
+          }
         </div>
-        <div class="flex-row part-status-flags" style="gap: 4px;">
-          ${inBuilder ? `<span class="badge badge-green">RACK${qty > 1 ? ` ×${qty}` : ''}</span>` : ''}
-          ${inCompare ? '<span class="badge badge-amber">CMP</span>' : ''}
-        </div>
+        ${renderRatingBar(part.rating)}
       </div>
 
       <div
@@ -203,144 +224,46 @@ function buildPartCardHtml(part) {
         data-part-id="${Number(part.id)}"
         role="button"
         tabindex="0"
-        title="Inspect hardware module #${Number(part.id)}"
+        title="Переглянути характеристики та відгуки"
       >
         ${escapeHtml(part.title)}
       </div>
 
       <div class="part-card-meta">
         ${formatPrice(part.price, part.price_uah)}
-        ${renderRatingBar(part.rating)}
+        <span
+          class="text-secondary"
+          style="font-size: 12px; cursor: pointer;"
+          data-action="inspect"
+          data-part-id="${Number(part.id)}"
+        >
+          Детальніше →
+        </span>
       </div>
 
-      ${renderSpecBadges(part.specs, 4)}
+      ${renderSpecBadges(part.specs, 3)}
 
       <div class="part-card-footer">
-        <span class="text-muted mono" style="font-size: 11px;">ID #${Number(part.id)}</span>
-        <div class="btn-group">
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm"
-            data-action="inspect"
-            data-part-id="${Number(part.id)}"
-          >
-            [INSPECT]
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm ${inBuilder ? 'btn-primary' : ''}"
-            data-action="rack"
-            data-part-id="${Number(part.id)}"
-          >
-            ${rackLabel}
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm ${inCompare ? 'btn-amber' : 'btn-ghost'}"
-            data-action="compare"
-            data-part-id="${Number(part.id)}"
-          >
-            ${cmpLabel}
-          </button>
-        </div>
+        <button
+          type="button"
+          class="btn btn-sm ${inBuilder ? 'btn-soft' : 'btn-primary'}"
+          style="flex: 1;"
+          data-action="rack"
+          data-part-id="${Number(part.id)}"
+        >
+          ${builderLabel}
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm ${inCompare ? 'btn-soft' : 'btn-ghost'}"
+          style="flex: 1;"
+          data-action="compare"
+          data-part-id="${Number(part.id)}"
+        >
+          ${compareLabel}
+        </button>
       </div>
     </article>
-  `;
-}
-
-function buildPartTableHtml(parts) {
-  const rows = parts
-    .map((part) => {
-      const qty = getBuilderQuantity(part.id);
-      const inBuilder = qty > 0;
-      const inCompare = isPartInCompare(part.id);
-      const catName = getCategoryName(part);
-      const mfrName = getManufacturerName(part);
-      const rowStyle = getRowHighlightStyle(inBuilder, inCompare);
-
-      const rackLabel = inBuilder
-        ? qty > 1
-          ? `[✓ RACK ×${qty}]`
-          : '[✓ RACK]'
-        : '[+ RACK]';
-      const cmpLabel = inCompare ? '[✓ CMP]' : '[CMP]';
-
-      return `
-        <tr
-          data-part-id="${Number(part.id)}"
-          ${rowStyle ? `style="${rowStyle}"` : ''}
-        >
-          <td class="text-muted mono">#${Number(part.id)}</td>
-          <td>
-            <div class="flex-row" style="gap: 6px; margin-bottom: 3px;">
-              <span class="badge badge-green">${escapeHtml(catName)}</span>
-              <span class="badge badge-dim">${escapeHtml(mfrName)}</span>
-              ${inBuilder ? `<span class="badge badge-green">RACK${qty > 1 ? ` ×${qty}` : ''}</span>` : ''}
-              ${inCompare ? '<span class="badge badge-amber">CMP</span>' : ''}
-            </div>
-            <div
-              class="part-card-title"
-              style="font-size: 13px;"
-              data-action="inspect"
-              data-part-id="${Number(part.id)}"
-              role="button"
-              tabindex="0"
-            >
-              ${escapeHtml(part.title)}
-            </div>
-          </td>
-          <td>${renderSpecBadges(part.specs, 4)}</td>
-          <td>${formatPrice(part.price, part.price_uah)}</td>
-          <td>${renderRatingBar(part.rating)}</td>
-          <td>
-            <div class="btn-group">
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                data-action="inspect"
-                data-part-id="${Number(part.id)}"
-              >
-                [INSPECT]
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm ${inBuilder ? 'btn-primary' : ''}"
-                data-action="rack"
-                data-part-id="${Number(part.id)}"
-              >
-                ${rackLabel}
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm ${inCompare ? 'btn-amber' : 'btn-ghost'}"
-                data-action="compare"
-                data-part-id="${Number(part.id)}"
-              >
-                ${cmpLabel}
-              </button>
-            </div>
-          </td>
-        </tr>
-      `;
-    })
-    .join('');
-
-  return `
-    <div class="table-wrap">
-      <table class="term-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>COMPONENT</th>
-            <th>KEY SPECS</th>
-            <th>PRICE</th>
-            <th>RATING</th>
-            <th>ACTIONS</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
   `;
 }
 
@@ -362,7 +285,7 @@ async function ensureCatalogMetadata() {
       Array.isArray(manufacturers) ? manufacturers : []
     );
   } catch (err) {
-    showToast(`Failed to load catalog metadata: ${formatApiError(err)}`, 'warning');
+    showToast(`Не вдалося завантажити фільтри каталогу: ${formatApiError(err)}`, 'warning');
   }
 }
 
@@ -371,24 +294,27 @@ function buildCategoryChipsHtml() {
   const allBtn = `
     <button
       type="button"
-      class="btn btn-sm ${activeCat === '' ? 'btn-primary' : 'btn-ghost'}"
+      class="chip-btn${activeCat === '' ? ' active' : ''}"
       data-cat-chip=""
+      aria-pressed="${activeCat === '' ? 'true' : 'false'}"
     >
-      ALL
+      Усі
     </button>
   `;
   const catBtns = (state.categories || [])
     .map((cat) => {
       const idStr = String(cat.id);
       const isActive = activeCat === idStr;
+      const label = localizeCategoryName(cat.name, true);
       return `
         <button
           type="button"
-          class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-ghost'}"
+          class="chip-btn${isActive ? ' active' : ''}"
           data-cat-chip="${escapeHtml(idStr)}"
-          title="${escapeHtml(cat.description || cat.name)}"
+          aria-pressed="${isActive ? 'true' : 'false'}"
+          title="${escapeHtml(cat.description || label)}"
         >
-          ${escapeHtml(cat.name)}
+          ${escapeHtml(label)}
         </button>
       `;
     })
@@ -401,15 +327,6 @@ export async function renderCatalogView(container) {
 
   await ensureCatalogMetadata();
   if (!container.isConnected) return;
-
-  const categoryOptions = (state.categories || [])
-    .map(
-      (c) =>
-        `<option value="${escapeHtml(String(c.id))}" ${
-          String(catalogState.category) === String(c.id) ? 'selected' : ''
-        }>${escapeHtml(c.name)}</option>`
-    )
-    .join('');
 
   const manufacturerOptions = (state.manufacturers || [])
     .map(
@@ -427,89 +344,57 @@ export async function renderCatalogView(container) {
       }>${escapeHtml(opt.label)}</option>`
   ).join('');
 
-  const limitOptions = LIMIT_OPTIONS.map(
-    (n) =>
-      `<option value="${n}" ${
-        Number(catalogState.limit) === n ? 'selected' : ''
-      }>${n} / PAGE</option>`
-  ).join('');
-
   container.innerHTML = `
     <section class="catalog-view">
       <div class="section-header">
         <div>
-          <h1 class="section-title">HARDWARE CATALOG</h1>
-          <div class="section-subtitle">
-            Browse verified PC components, inspect full telemetry, queue comparisons, or mount directly into the Builder Rack.
-          </div>
+          <h1 class="section-title">Каталог комплектуючих</h1>
         </div>
         <div class="flex-row" id="catalog-summary-badges">
-          <span class="badge badge-dim" id="catalog-count-badge">SYNCING...</span>
+          <span class="badge badge-blue" id="catalog-count-badge">Завантаження…</span>
         </div>
-      </div>
-
-      <div class="filter-bar" role="search" aria-label="Catalog filters">
-        <input
-          type="search"
-          id="catalog-search"
-          class="input"
-          placeholder="Search hardware by title... [press /]"
-          value="${escapeHtml(catalogState.search)}"
-          autocomplete="off"
-        />
-
-        <select id="catalog-category" class="select" aria-label="Filter by category">
-          <option value="">ALL CATEGORIES</option>
-          ${categoryOptions}
-        </select>
-
-        <select id="catalog-manufacturer" class="select" aria-label="Filter by manufacturer">
-          <option value="">ALL MANUFACTURERS</option>
-          ${manufacturerOptions}
-        </select>
-
-        <select id="catalog-ordering" class="select" aria-label="Sort order">
-          ${orderingOptions}
-        </select>
-
-        <select id="catalog-limit" class="select" aria-label="Items per page" style="flex: 0 0 118px; min-width: 110px;">
-          ${limitOptions}
-        </select>
-
-        <div class="view-toggle" role="group" aria-label="Display mode">
-          <button
-            type="button"
-            class="btn btn-sm ${catalogState.viewMode === 'grid' ? 'active' : ''}"
-            data-view-mode="grid"
-          >
-            [GRID]
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm ${catalogState.viewMode === 'table' ? 'active' : ''}"
-            data-view-mode="table"
-          >
-            [TABLE]
-          </button>
-        </div>
-
-        <button type="button" id="catalog-reset-btn" class="btn btn-ghost btn-sm">
-          [RESET]
-        </button>
       </div>
 
       <div
         id="catalog-category-chips"
-        class="flex-row mb-md"
+        class="chip-strip mb-md"
         role="group"
-        aria-label="Quick category filter"
-        style="gap: 6px;"
+        aria-label="Категорії комплектуючих"
       >
         ${buildCategoryChipsHtml()}
       </div>
 
+      <div class="filter-bar" role="search" aria-label="Пошук та фільтри каталогу">
+        <input
+          type="search"
+          id="catalog-search"
+          class="input"
+          placeholder="Пошук за назвою..."
+          value="${escapeHtml(catalogState.search)}"
+          autocomplete="off"
+        />
+
+        <select id="catalog-manufacturer" class="select" aria-label="Виробник">
+          <option value="">Усі виробники</option>
+          ${manufacturerOptions}
+        </select>
+
+        <select id="catalog-ordering" class="select" aria-label="Сортування">
+          ${orderingOptions}
+        </select>
+
+        <button
+          type="button"
+          id="catalog-reset-btn"
+          class="btn btn-ghost btn-sm"
+          ${hasActiveFilters() ? '' : 'hidden'}
+        >
+          Скинути
+        </button>
+      </div>
+
       <div id="catalog-results">
-        <div class="loading-state">SCANNING HARDWARE INVENTORY</div>
+        <div class="loading-state">Завантаження каталогу…</div>
       </div>
 
       <div id="catalog-pagination"></div>
@@ -517,20 +402,21 @@ export async function renderCatalogView(container) {
   `;
 
   const searchInput = container.querySelector('#catalog-search');
-  const categorySelect = container.querySelector('#catalog-category');
   const manufacturerSelect = container.querySelector('#catalog-manufacturer');
   const orderingSelect = container.querySelector('#catalog-ordering');
-  const limitSelect = container.querySelector('#catalog-limit');
   const resetBtn = container.querySelector('#catalog-reset-btn');
   const chipsBar = container.querySelector('#catalog-category-chips');
-  const viewToggle = container.querySelector('.view-toggle');
   const resultsEl = container.querySelector('#catalog-results');
   const paginationEl = container.querySelector('#catalog-pagination');
   const countBadge = container.querySelector('#catalog-count-badge');
 
   let currentParts = [];
-  let lastPageResponse = null;
   let searchDebounceTimer = null;
+
+  function syncResetButton() {
+    if (!resetBtn) return;
+    resetBtn.hidden = !hasActiveFilters();
+  }
 
   function renderCurrentParts() {
     if (!resultsEl || !container.isConnected) return;
@@ -538,21 +424,23 @@ export async function renderCatalogView(container) {
     if (!currentParts.length) {
       resultsEl.innerHTML = `
         <div class="empty-state">
-          NO HARDWARE MODULES MATCH CURRENT FILTER PARAMETERS.
-          <div class="mt-sm">
-            <button type="button" class="btn btn-ghost btn-sm" id="catalog-empty-reset">[CLEAR FILTERS]</button>
-          </div>
+          За обраними параметрами товарів не знайдено.
+          ${
+            hasActiveFilters()
+              ? `
+                <div class="mt-sm">
+                  <button type="button" class="btn btn-soft btn-sm" id="catalog-empty-reset">Скинути фільтри</button>
+                </div>
+              `
+              : ''
+          }
         </div>
       `;
       resultsEl.querySelector('#catalog-empty-reset')?.addEventListener('click', resetFilters);
       return;
     }
 
-    if (catalogState.viewMode === 'table') {
-      resultsEl.innerHTML = buildPartTableHtml(currentParts);
-    } else {
-      resultsEl.innerHTML = `<div class="grid-cards">${currentParts.map(buildPartCardHtml).join('')}</div>`;
-    }
+    resultsEl.innerHTML = `<div class="grid-cards">${currentParts.map(buildPartCardHtml).join('')}</div>`;
   }
 
   function updateCategoryChipsUi() {
@@ -560,26 +448,20 @@ export async function renderCatalogView(container) {
     chipsBar.innerHTML = buildCategoryChipsHtml();
   }
 
-  function updateViewToggleUi() {
-    if (!viewToggle) return;
-    viewToggle.querySelectorAll('[data-view-mode]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.viewMode === catalogState.viewMode);
-    });
-  }
-
   async function loadCatalog({ scrollTop = false } = {}) {
     const seq = ++activeRequestSeq;
     if (!resultsEl || !container.isConnected) return;
 
-    resultsEl.innerHTML = '<div class="loading-state">QUERYING HARDWARE INVENTORY</div>';
+    syncResetButton();
+    resultsEl.innerHTML = '<div class="loading-state">Завантаження каталогу…</div>';
     if (countBadge) {
-      countBadge.textContent = 'SYNCING...';
-      countBadge.className = 'badge badge-amber';
+      countBadge.textContent = 'Завантаження…';
+      countBadge.className = 'badge badge-dim';
     }
 
     const params = {
       page: catalogState.page,
-      limit: catalogState.limit,
+      limit: CATALOG_PAGE_LIMIT,
     };
     if (catalogState.search.trim()) params.search = catalogState.search.trim();
     if (catalogState.category) params.category = catalogState.category;
@@ -595,20 +477,17 @@ export async function renderCatalogView(container) {
         updateNbuRateFromPart(items);
       }
 
-      // If current page exceeds total_pages after a filter/delete, clamp to last valid page
       if (res?.total_pages > 0 && catalogState.page > res.total_pages) {
         catalogState.page = res.total_pages;
         return loadCatalog({ scrollTop });
       }
 
       currentParts = items;
-      lastPageResponse = res;
 
       if (countBadge) {
         const totalItems = Number(res?.total_items ?? items.length);
-        const totalPages = Math.max(1, Number(res?.total_pages || 1));
-        countBadge.textContent = `${totalItems} MODULE${totalItems === 1 ? '' : 'S'} // PAGE ${res?.page ?? 1}/${totalPages}`;
-        countBadge.className = totalItems > 0 ? 'badge badge-green' : 'badge badge-dim';
+        countBadge.textContent = formatCountUk(totalItems, ['товар', 'товари', 'товарів']);
+        countBadge.className = totalItems > 0 ? 'badge badge-blue' : 'badge badge-dim';
       }
 
       renderCurrentParts();
@@ -628,16 +507,15 @@ export async function renderCatalogView(container) {
     } catch (err) {
       if (seq !== activeRequestSeq || !container.isConnected) return;
       currentParts = [];
-      lastPageResponse = null;
       if (countBadge) {
-        countBadge.textContent = 'LINK ERROR';
+        countBadge.textContent = 'Помилка';
         countBadge.className = 'badge badge-red';
       }
       resultsEl.innerHTML = `
         <div class="error-box">
-          Failed to load hardware catalog:\n${escapeHtml(formatApiError(err))}
+          Не вдалося завантажити каталог:\n${escapeHtml(formatApiError(err))}
           <div class="mt-sm">
-            <button type="button" class="btn btn-sm btn-primary" id="catalog-retry-btn">[RETRY QUERY]</button>
+            <button type="button" class="btn btn-sm btn-primary" id="catalog-retry-btn">Спробувати ще раз</button>
           </div>
         </div>
       `;
@@ -652,15 +530,13 @@ export async function renderCatalogView(container) {
     catalogState.category = '';
     catalogState.manufacturer = '';
     catalogState.ordering = '';
-    catalogState.limit = 12;
     catalogState.page = 1;
 
     if (searchInput) searchInput.value = '';
-    if (categorySelect) categorySelect.value = '';
     if (manufacturerSelect) manufacturerSelect.value = '';
     if (orderingSelect) orderingSelect.value = '';
-    if (limitSelect) limitSelect.value = '12';
     updateCategoryChipsUi();
+    syncResetButton();
     loadCatalog();
   }
 
@@ -668,18 +544,11 @@ export async function renderCatalogView(container) {
   searchInput?.addEventListener('input', () => {
     catalogState.search = searchInput.value;
     catalogState.page = 1;
+    syncResetButton();
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(() => {
       loadCatalog();
     }, 260);
-  });
-
-  // Category select
-  categorySelect?.addEventListener('change', () => {
-    catalogState.category = categorySelect.value;
-    catalogState.page = 1;
-    updateCategoryChipsUi();
-    loadCatalog();
   });
 
   // Category quick chips
@@ -690,8 +559,8 @@ export async function renderCatalogView(container) {
     if (String(catalogState.category) === nextCat) return;
     catalogState.category = nextCat;
     catalogState.page = 1;
-    if (categorySelect) categorySelect.value = nextCat;
     updateCategoryChipsUi();
+    syncResetButton();
     loadCatalog();
   });
 
@@ -699,6 +568,7 @@ export async function renderCatalogView(container) {
   manufacturerSelect?.addEventListener('change', () => {
     catalogState.manufacturer = manufacturerSelect.value;
     catalogState.page = 1;
+    syncResetButton();
     loadCatalog();
   });
 
@@ -706,33 +576,14 @@ export async function renderCatalogView(container) {
   orderingSelect?.addEventListener('change', () => {
     catalogState.ordering = orderingSelect.value;
     catalogState.page = 1;
+    syncResetButton();
     loadCatalog();
-  });
-
-  // Limit select
-  limitSelect?.addEventListener('change', () => {
-    catalogState.limit = Number(limitSelect.value) || 12;
-    catalogState.page = 1;
-    loadCatalog();
-  });
-
-  // Grid / Table mode toggle
-  viewToggle?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-view-mode]');
-    if (!btn) return;
-    const nextMode = btn.dataset.viewMode;
-    if (!nextMode || nextMode === catalogState.viewMode) return;
-    catalogState.viewMode = nextMode;
-    updateViewToggleUi();
-    if (lastPageResponse) {
-      renderCurrentParts();
-    }
   });
 
   // Reset filters button
   resetBtn?.addEventListener('click', resetFilters);
 
-  // Delegated actions on cards & table rows
+  // Delegated actions on cards
   const handleItemAction = (target) => {
     const actionEl = target.closest('[data-action]');
     if (!actionEl) return;
@@ -786,8 +637,8 @@ function canDeleteReview(review) {
       return true;
     }
   }
-  // SimpleJWT login tokens omit is_staff; allow admin attempt when unknown and handle 403 cleanly
-  return user.is_staff === undefined;
+  // SimpleJWT tokens from /login/ omit is_staff; allow admin moderation attempt and handle 403 cleanly
+  return user.is_staff !== false;
 }
 
 function renderRatingSelectorHtml(selectedRating) {
@@ -797,11 +648,11 @@ function renderRatingSelectorHtml(selectedRating) {
       return `
         <button
           type="button"
-          class="btn btn-sm ${active ? 'btn-amber' : 'btn-ghost'}"
+          class="btn btn-sm ${active ? 'btn-primary' : 'btn-ghost'}"
           data-rating-val="${val}"
           aria-pressed="${active ? 'true' : 'false'}"
         >
-          ${val}★
+          ${val} ★
         </button>
       `;
     })
@@ -811,7 +662,7 @@ function renderRatingSelectorHtml(selectedRating) {
 export async function openPartDetailModal(partId, onPartUpdated = null) {
   const numericId = Number(partId);
   if (!Number.isInteger(numericId) || numericId <= 0) {
-    showToast('Invalid part ID.', 'error');
+    showToast('Некоректний ідентифікатор товару.', 'error');
     return;
   }
 
@@ -824,8 +675,8 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
   let submittingReview = false;
 
   const modal = openModal(
-    `INSPECT // MODULE #${numericId}`,
-    '<div class="loading-state">LOADING HARDWARE TELEMETRY &amp; REVIEWS</div>',
+    'Деталі комплектуючого',
+    '<div class="loading-state">Завантаження характеристик та відгуків…</div>',
     null,
     { wide: true }
   );
@@ -853,47 +704,50 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
 
     const builderBtnLabel = inBuilder
       ? qty > 1
-        ? `[✓ IN BUILDER ×${qty}] (+1)`
-        : '[✓ IN BUILDER]'
-      : '[+ ADD TO BUILDER]';
-    const compareBtnLabel = inCompare ? '[✓ IN COMPARE]' : '[TOGGLE COMPARE]';
+        ? `У збірці (×${qty})`
+        : 'У збірці ✓'
+      : 'Додати в збірку';
+    const compareBtnLabel = inCompare ? 'У порівнянні ✓' : 'Порівняти';
 
     return `
       <div class="panel mb-md">
         <div class="panel-body">
           <div class="flex-between mb-sm">
-            <div class="flex-row" style="gap: 6px;">
-              <span class="badge badge-green">${escapeHtml(catName)}</span>
-              <span class="badge badge-dim">${escapeHtml(mfrName)}${escapeHtml(mfrCountry)}</span>
-              <span class="badge badge-dim">ID #${Number(currentPart.id)}</span>
+            <div class="flex-row" style="gap: 8px;">
+              <span class="badge badge-blue">${escapeHtml(catName)}</span>
+              ${
+                mfrName
+                  ? `<span class="text-secondary" style="font-size: 13px; font-weight: 500;">${escapeHtml(mfrName)}${escapeHtml(mfrCountry)}</span>`
+                  : ''
+              }
               ${
                 safeUrl
-                  ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">[VENDOR SITE ↗]</a>`
+                  ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Сайт виробника ↗</a>`
                   : ''
               }
             </div>
             <div>${renderRatingBar(currentPart.rating)}</div>
           </div>
 
-          <h3 style="font-size: 20px; margin-bottom: 10px;">${escapeHtml(currentPart.title)}</h3>
+          <h3 style="font-size: 20px; margin-bottom: 12px;">${escapeHtml(currentPart.title)}</h3>
 
-          <div class="flex-between" style="padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);">
+          <div class="flex-between" style="padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);">
             <div>
-              <div class="telemetry-label" style="margin-bottom: 2px;">UNIT PRICE</div>
-              <div style="font-size: 16px;">${formatPrice(currentPart.price, currentPart.price_uah)}</div>
+              <div class="text-muted" style="font-size: 12px; margin-bottom: 2px;">Ціна</div>
+              <div style="font-size: 18px;">${formatPrice(currentPart.price, currentPart.price_uah)}</div>
             </div>
             <div class="btn-group">
               <button
                 type="button"
                 id="modal-add-builder-btn"
-                class="btn ${inBuilder ? 'btn-primary' : ''}"
+                class="btn ${inBuilder ? 'btn-soft' : 'btn-primary'}"
               >
                 ${builderBtnLabel}
               </button>
               <button
                 type="button"
                 id="modal-toggle-compare-btn"
-                class="btn ${inCompare ? 'btn-amber' : 'btn-ghost'}"
+                class="btn ${inCompare ? 'btn-soft' : 'btn-ghost'}"
               >
                 ${compareBtnLabel}
               </button>
@@ -904,7 +758,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
             currentPart.description
               ? `
                 <div class="mt-md">
-                  <div class="telemetry-label mb-sm">MODULE DESCRIPTION</div>
+                  <div class="text-muted" style="font-size: 12px; font-weight: 600; margin-bottom: 4px;">Опис</div>
                   <p style="margin: 0; color: var(--text-secondary); white-space: pre-wrap;">${escapeHtml(currentPart.description)}</p>
                 </div>
               `
@@ -915,10 +769,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
 
       <div class="panel mb-md">
         <div class="panel-header">
-          <span class="panel-title">TECHNICAL SPECIFICATIONS</span>
-          <span class="text-muted mono" style="font-size: 11px;">
-            UPDATED: ${escapeHtml(formatTimestamp(currentPart.updated_at || currentPart.created_at))}
-          </span>
+          <span class="panel-title">Характеристики</span>
         </div>
         <div class="panel-body">
           ${renderSpecsTable(currentPart.specs)}
@@ -930,7 +781,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
   function renderReviewsListHtml() {
     const items = Array.isArray(reviewsData?.data) ? reviewsData.data : [];
     if (items.length === 0) {
-      return '<div class="empty-state">NO OPERATOR REVIEWS LOGGED FOR THIS MODULE YET.</div>';
+      return '<div class="empty-state">Відгуків поки немає. Станьте першим, хто поділиться враженнями!</div>';
     }
 
     return items
@@ -940,14 +791,14 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
           <div class="review-item" data-review-id="${Number(rev.id)}">
             <div class="review-head">
               <div class="flex-row">
-                <span class="review-author">@${escapeHtml(rev.author || 'anonymous')}</span>
+                <span class="review-author">${escapeHtml(rev.author || 'Користувач')}</span>
                 ${renderRatingBar(rev.rating)}
               </div>
               <div class="flex-row">
                 <span class="review-date">${escapeHtml(formatTimestamp(rev.created_at))}</span>
                 ${
                   deletable
-                    ? `<button type="button" class="btn btn-danger btn-sm" data-delete-review="${Number(rev.id)}">[DEL]</button>`
+                    ? `<button type="button" class="btn btn-ghost btn-sm" data-delete-review="${Number(rev.id)}">Видалити</button>`
                     : ''
                 }
               </div>
@@ -955,7 +806,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
             <div class="review-comment">${
               rev.comment
                 ? escapeHtml(rev.comment)
-                : '<span class="text-muted">(no written comment)</span>'
+                : '<span class="text-muted">Без текстового коментаря</span>'
             }</div>
           </div>
         `;
@@ -969,13 +820,13 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
         <div class="panel mt-md">
           <div class="panel-body flex-between">
             <div>
-              <div class="mono text-amber" style="font-weight: 700;">AUTH REQUIRED // SUBMIT HARDWARE REVIEW</div>
-              <div class="text-secondary" style="font-size: 12px;">
-                Sign in with your operator account to rate this component and post field telemetry.
+              <div style="font-weight: 600;">Залишити відгук</div>
+              <div class="text-secondary" style="font-size: 13px;">
+                Увійдіть у свій акаунт, щоб оцінити товар і поділитися відгуком.
               </div>
             </div>
             <button type="button" id="modal-open-auth-btn" class="btn btn-primary btn-sm">
-              [LOGIN / REGISTER]
+              Увійти
             </button>
           </div>
         </div>
@@ -985,39 +836,39 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
     return `
       <form id="modal-review-form" class="panel mt-md" novalidate>
         <div class="panel-header">
-          <span class="panel-title">POST HARDWARE REVIEW</span>
-          <span class="text-muted mono" style="font-size: 11px;">
-            OPERATOR: @${escapeHtml(state.auth?.user?.username || 'authenticated')}
+          <span class="panel-title">Написати відгук</span>
+          <span class="text-secondary" style="font-size: 12px;">
+            ${escapeHtml(state.auth?.user?.username || 'Авторизований користувач')}
           </span>
         </div>
         <div class="panel-body">
           ${formError ? `<div class="error-box">${escapeHtml(formError)}</div>` : ''}
 
           <div class="form-field mb-sm">
-            <label>RATING (1–5)</label>
-            <div class="btn-group" id="modal-rating-selector" role="group" aria-label="Select rating">
+            <label>Оцінка</label>
+            <div class="btn-group" id="modal-rating-selector" role="group" aria-label="Оберіть оцінку">
               ${renderRatingSelectorHtml(selectedRating)}
             </div>
           </div>
 
           <div class="form-field mb-md">
-            <label for="modal-review-comment">REVIEW COMMENT</label>
+            <label for="modal-review-comment">Коментар</label>
             <textarea
               id="modal-review-comment"
               class="textarea"
-              placeholder="Share thermals, stability, acoustics, or value observations..."
+              placeholder="Розкажіть про враження, температури, тишу роботи або зручність встановлення..."
               maxlength="2000"
             >${escapeHtml(commentDraft)}</textarea>
           </div>
 
           <div class="flex-between">
-            <span class="form-hint">Ratings immediately recalculate the module's average score.</span>
+            <span class="form-hint">Середній рейтинг оновиться одразу після публікації.</span>
             <button
               type="submit"
               class="btn btn-primary"
               ${submittingReview ? 'disabled' : ''}
             >
-              ${submittingReview ? '[TRANSMITTING...]' : '[SUBMIT REVIEW]'}
+              ${submittingReview ? 'Надсилання…' : 'Надіслати відгук'}
             </button>
           </div>
         </div>
@@ -1029,7 +880,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
     if (!isModalActive() || !currentPart) return;
 
     if (modalTitleEl) {
-      modalTitleEl.textContent = `INSPECT // #${currentPart.id} ${currentPart.title}`;
+      modalTitleEl.textContent = currentPart.title;
     }
 
     const totalReviews = Number(reviewsData?.total_items ?? 0);
@@ -1039,9 +890,9 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
 
       <div class="panel">
         <div class="panel-header">
-          <span class="panel-title">HARDWARE REVIEWS</span>
-          <span class="badge ${totalReviews > 0 ? 'badge-amber' : 'badge-dim'}">
-            ${totalReviews} REVIEW${totalReviews === 1 ? '' : 'S'}
+          <span class="panel-title">Відгуки</span>
+          <span class="badge ${totalReviews > 0 ? 'badge-blue' : 'badge-dim'}">
+            ${formatCountUk(totalReviews, ['відгук', 'відгуки', 'відгуків'])}
           </span>
         </div>
         <div class="panel-body">
@@ -1112,7 +963,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
       formError = '';
 
       if (selectedRating < 1 || selectedRating > 5) {
-        formError = 'Please select a rating between 1 and 5.';
+        formError = 'Оберіть оцінку від 1 до 5.';
         renderModalContent();
         return;
       }
@@ -1125,7 +976,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
           rating: selectedRating,
           comment,
         });
-        showToast('Review submitted. Average hardware rating updated.', 'success');
+        showToast('Відгук додано. Рейтинг оновлено.', 'success');
         commentDraft = '';
         selectedRating = 5;
         reviewsPage = 1;
@@ -1148,11 +999,11 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
       if (!Number.isInteger(reviewId) || reviewId <= 0) return;
 
       delBtn.disabled = true;
-      delBtn.textContent = '[DELETING...]';
+      delBtn.textContent = 'Видалення…';
 
       try {
         await api.deleteReview(reviewId);
-        showToast('Review deleted. Average hardware rating recalculated.', 'info');
+        showToast('Відгук видалено.', 'info');
         const currentCount = Array.isArray(reviewsData?.data) ? reviewsData.data.length : 0;
         if (currentCount <= 1 && reviewsPage > 1) {
           reviewsPage -= 1;
@@ -1161,13 +1012,13 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
         if (typeof onPartUpdated === 'function') onPartUpdated();
       } catch (err) {
         if (err?.status === 403) {
-          showToast('Permission denied: you can only delete your own reviews.', 'error');
+          showToast('Немає прав: можна видаляти лише власні відгуки.', 'error');
         } else {
           showToast(formatApiError(err), 'error');
         }
         if (delBtn.isConnected) {
           delBtn.disabled = false;
-          delBtn.textContent = '[DEL]';
+          delBtn.textContent = 'Видалити';
         }
       }
     });
@@ -1177,7 +1028,7 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
     if (!isModalActive()) return;
     const listEl = modalBodyEl.querySelector('#modal-reviews-list');
     if (listEl) {
-      listEl.innerHTML = '<div class="loading-state">LOADING REVIEWS PAGE</div>';
+      listEl.innerHTML = '<div class="loading-state">Завантаження відгуків…</div>';
     }
     try {
       reviewsData = await api.getPartReviews(numericId, {
@@ -1211,15 +1062,15 @@ export async function openPartDetailModal(partId, onPartUpdated = null) {
       if (!isModalActive()) return;
       modalBodyEl.innerHTML = `
         <div class="error-box">
-          Failed to inspect hardware module #${numericId}:\n${escapeHtml(formatApiError(err))}
+          Не вдалося завантажити товар:\n${escapeHtml(formatApiError(err))}
         </div>
         <div class="btn-group">
-          <button type="button" class="btn btn-primary btn-sm" id="modal-retry-part">[RETRY]</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="modal-close-err">[CLOSE]</button>
+          <button type="button" class="btn btn-primary btn-sm" id="modal-retry-part">Спробувати ще раз</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="modal-close-err">Закрити</button>
         </div>
       `;
       modalBodyEl.querySelector('#modal-retry-part')?.addEventListener('click', () => {
-        modalBodyEl.innerHTML = '<div class="loading-state">RETRYING HARDWARE QUERY</div>';
+        modalBodyEl.innerHTML = '<div class="loading-state">Повторне завантаження…</div>';
         fetchPartAndReviews();
       });
       modalBodyEl.querySelector('#modal-close-err')?.addEventListener('click', closeModal);

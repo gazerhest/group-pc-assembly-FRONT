@@ -1,5 +1,5 @@
 /**
- * RIG//OS Builds Archive, Build Inspection Modal & Public Share Manifest View
+ * Сторінка збірок ПК, модальне вікно перегляду збірки та публічна сторінка за посиланням
  */
 
 import { api } from '../api.js';
@@ -30,11 +30,11 @@ let currentPage = 1;
 const PAGE_LIMIT = 12;
 
 function formatDate(iso) {
-  if (!iso) return '--';
+  if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
   const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function getCompareBuildIds() {
@@ -50,7 +50,7 @@ function canManageBuild(build) {
     Boolean(user.username && build?.author) &&
     String(user.username).toLowerCase() === String(build.author).toLowerCase();
   if (isOwner) return true;
-  // SimpleJWT login tokens may not include is_staff; allow attempt when unknown and handle 403 cleanly
+  // SimpleJWT токени можуть не містити is_staff — дозволяємо спробу і коректно обробляємо 403
   return user.is_staff === undefined;
 }
 
@@ -70,7 +70,7 @@ function buildShareUrl(shareToken) {
 
 function renderBuildItemsTable(items) {
   if (!Array.isArray(items) || items.length === 0) {
-    return '<div class="empty-state">NO HARDWARE MODULES ATTACHED TO THIS MANIFEST</div>';
+    return '<div class="empty-state">У цій збірці ще немає комплектуючих.</div>';
   }
 
   const rows = items
@@ -84,12 +84,12 @@ function renderBuildItemsTable(items) {
 
       return `
         <tr>
-          <td><span class="badge">${escapeHtml(item.category || 'PART')}</span></td>
+          <td><span class="badge">${escapeHtml(item.category || 'Деталь')}</span></td>
           <td>
-            <div class="mono" style="font-weight:700;color:var(--text);">${escapeHtml(item.part_title || `PART #${item.part_id}`)}</div>
+            <div style="font-weight:600;color:var(--text);">${escapeHtml(item.part_title || `Комплектуюче #${item.part_id}`)}</div>
             ${chipsHtml ? `<div class="mt-sm">${chipsHtml}</div>` : ''}
           </td>
-          <td class="mono" style="text-align:right;white-space:nowrap;">${escapeHtml(String(qty))}&times;</td>
+          <td class="mono" style="text-align:right;white-space:nowrap;">${escapeHtml(String(qty))}&nbsp;шт.</td>
           <td class="mono" style="text-align:right;white-space:nowrap;">${formatPrice(item.unit_price, item.unit_price_uah)}</td>
           <td class="mono" style="text-align:right;white-space:nowrap;">${formatPrice(lineUsd, lineUah)}</td>
         </tr>
@@ -102,11 +102,11 @@ function renderBuildItemsTable(items) {
       <table class="term-table">
         <thead>
           <tr>
-            <th>CATEGORY</th>
-            <th>COMPONENT // SPECS</th>
-            <th style="text-align:right;">QTY</th>
-            <th style="text-align:right;">UNIT PRICE</th>
-            <th style="text-align:right;">SUBTOTAL</th>
+            <th>Категорія</th>
+            <th>Комплектуюче</th>
+            <th style="text-align:right;">К-сть</th>
+            <th style="text-align:right;">Ціна</th>
+            <th style="text-align:right;">Сума</th>
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -126,55 +126,59 @@ export async function renderBuildsView(container) {
     <section class="builds-view">
       <div class="section-header">
         <div>
-          <h1 class="section-title">BUILDS // CONFIGURATION ARCHIVE</h1>
-          <div class="section-subtitle">Inspect public community rigs, manage personal builds, or resolve shared manifest tokens.</div>
+          <h1 class="section-title">Збірки ПК</h1>
+          <div class="section-subtitle">Переглядайте готові конфігурації спільноти, керуйте власними збірками або відкривайте за кодом доступу.</div>
         </div>
-        <button type="button" class="btn btn-primary" id="builds-new-btn">[+ NEW BUILD]</button>
+        <button type="button" class="btn btn-primary" id="builds-new-btn">+ Створити збірку</button>
       </div>
 
       <div class="filter-bar flex-between">
-        <div class="tab-strip" style="margin-bottom:0;border-bottom:none;">
+        <div class="seg-group" role="tablist" aria-label="Фільтр збірок">
           <button
             type="button"
-            class="tab-btn ${currentFilter === 'all' ? 'active' : ''}"
+            role="tab"
+            aria-selected="${currentFilter === 'all'}"
+            class="seg-btn ${currentFilter === 'all' ? 'active' : ''}"
             data-filter="all"
           >
-            ALL VISIBLE BUILDS
+            Усі збірки
           </button>
           ${
             authed
               ? `
                 <button
                   type="button"
-                  class="tab-btn ${currentFilter === 'mine' ? 'active' : ''}"
+                  role="tab"
+                  aria-selected="${currentFilter === 'mine'}"
+                  class="seg-btn ${currentFilter === 'mine' ? 'active' : ''}"
                   data-filter="mine"
                 >
-                  MY BUILDS
+                  Мої збірки
                 </button>
               `
               : ''
           }
         </div>
 
-        <form id="share-lookup-form" class="flex-row" style="flex:1 1 320px;justify-content:flex-end;">
+        <form id="share-lookup-form" class="flex-row" style="flex:1 1 280px;justify-content:flex-end;">
           <input
             type="text"
             id="share-token-input"
             class="input"
-            placeholder="ENTER SHARE TOKEN OR #/share/... URL"
-            aria-label="Share token"
-            style="max-width:320px;"
+            placeholder="Код або посилання..."
+            aria-label="Код або посилання на збірку"
+            style="max-width:280px;"
           />
-          <button type="submit" class="btn btn-amber">[OPEN SHARE LINK]</button>
+          <button type="submit" class="btn btn-sm">Відкрити</button>
         </form>
       </div>
 
-      <div id="builds-meta-line" class="text-muted mono mb-sm" style="font-size:11px;letter-spacing:0.05em;">
-        QUERYING BUILD ARCHIVE...
+      <div id="builds-meta-line" class="text-muted mb-sm" style="font-size:12px;">
+        Завантаження збірок...
       </div>
 
       <div id="builds-grid" class="grid-cards">
-        <div class="loading-state" style="grid-column:1 / -1;">LOADING BUILD MANIFESTS</div>
+        <div class="loading-state" style="grid-column:1 / -1;">Завантаження списку збірок...</div>
       </div>
 
       <div id="builds-pagination"></div>
@@ -201,7 +205,7 @@ export async function renderBuildsView(container) {
     const input = container.querySelector('#share-token-input');
     const token = extractShareToken(input?.value);
     if (!token) {
-      showToast('Enter a share token or share URL first.', 'warning');
+      showToast('Введіть код доступу або посилання на збірку.', 'warning');
       input?.focus();
       return;
     }
@@ -227,15 +231,15 @@ export async function renderBuildsView(container) {
     updateNbuRateFromPart(builds);
 
     if (metaLine) {
-      const scopeLabel = currentFilter === 'mine' ? 'MY BUILDS' : 'ALL VISIBLE BUILDS';
-      metaLine.textContent = `ARCHIVE // ${scopeLabel} — ${totalItems} RECORD(S) // PAGE ${page} OF ${Math.max(totalPages, 1)}`;
+      const scopeLabel = currentFilter === 'mine' ? 'Мої збірки' : 'Усі збірки';
+      metaLine.textContent = `${scopeLabel}: ${totalItems} • Сторінка ${page} з ${Math.max(totalPages, 1)}`;
     }
 
     if (builds.length === 0) {
       grid.innerHTML = `
         <div class="empty-state" style="grid-column:1 / -1;">
-          <div class="mb-sm">NO BUILDS FOUND IN THIS ARCHIVE VIEW.</div>
-          <button type="button" class="btn btn-primary" id="empty-new-build-btn">[+ ASSEMBLE NEW RIG]</button>
+          <div class="mb-sm">Збірок поки що немає.</div>
+          <button type="button" class="btn btn-primary" id="empty-new-build-btn">+ Створити збірку</button>
         </div>
       `;
       grid.querySelector('#empty-new-build-btn')?.addEventListener('click', () => {
@@ -251,16 +255,16 @@ export async function renderBuildsView(container) {
       .map((b) => {
         const isCompared = compareIds.includes(b.id);
         const visBadge = b.is_public
-          ? '<span class="badge badge-green">PUBLIC</span>'
-          : '<span class="badge badge-amber">PRIVATE</span>';
+          ? '<span class="badge badge-green">Публічна</span>'
+          : '<span class="badge badge-amber">Приватна</span>';
 
         return `
           <article class="build-card" data-build-id="${escapeHtml(String(b.id))}">
             <div class="build-card-header">
               <div style="min-width:0;">
-                <div class="build-card-title">${escapeHtml(b.title || `BUILD #${b.id}`)}</div>
-                <div class="text-muted mono" style="font-size:11px;margin-top:2px;">
-                  USR: ${escapeHtml(b.author || 'UNKNOWN')} // #${escapeHtml(String(b.id))}
+                <div class="build-card-title">${escapeHtml(b.title || `Збірка #${b.id}`)}</div>
+                <div class="text-muted" style="font-size:12px;margin-top:2px;">
+                  Автор: ${escapeHtml(b.author || 'Невідомий')}
                 </div>
               </div>
               ${visBadge}
@@ -268,21 +272,21 @@ export async function renderBuildsView(container) {
 
             <div class="build-metrics">
               <div class="build-metric">
-                <span class="build-metric-k">TOTAL PRICE</span>
+                <span class="build-metric-k">Ціна</span>
                 <span class="build-metric-v">${formatPrice(b.total_price, b.total_price_uah)}</span>
               </div>
               <div class="build-metric">
                 <span class="build-metric-k">TDP</span>
-                <span class="build-metric-v text-amber">${escapeHtml(String(b.total_tdp ?? 0))} W</span>
+                <span class="build-metric-v">${escapeHtml(String(b.total_tdp ?? 0))} Вт</span>
               </div>
               <div class="build-metric">
-                <span class="build-metric-k">PSU REC</span>
-                <span class="build-metric-v text-green">${escapeHtml(String(b.recommended_psu_watts ?? 0))} W</span>
+                <span class="build-metric-k">БЖ</span>
+                <span class="build-metric-v">${escapeHtml(String(b.recommended_psu_watts ?? 0))} Вт</span>
               </div>
             </div>
 
-            <div class="flex-between" style="margin-top:auto;padding-top:8px;border-top:1px solid var(--border);">
-              <span class="text-muted mono" style="font-size:11px;">${escapeHtml(formatDate(b.created_at))}</span>
+            <div class="flex-between" style="margin-top:auto;padding-top:10px;border-top:1px solid var(--border);">
+              <span class="text-muted" style="font-size:12px;">${escapeHtml(formatDate(b.created_at))}</span>
               <div class="btn-group">
                 <button
                   type="button"
@@ -290,7 +294,7 @@ export async function renderBuildsView(container) {
                   data-action="inspect"
                   data-id="${escapeHtml(String(b.id))}"
                 >
-                  [INSPECT]
+                  Переглянути
                 </button>
                 <button
                   type="button"
@@ -298,7 +302,7 @@ export async function renderBuildsView(container) {
                   data-action="compare"
                   data-id="${escapeHtml(String(b.id))}"
                 >
-                  ${isCompared ? '[CMP ✓]' : '[CMP]'}
+                  ${isCompared ? 'У порівнянні ✓' : 'Порівняти'}
                 </button>
               </div>
             </div>
@@ -321,11 +325,11 @@ export async function renderBuildsView(container) {
         const nowCompared = getCompareBuildIds().includes(id);
         btn.classList.toggle('btn-amber', nowCompared);
         btn.classList.toggle('btn-ghost', !nowCompared);
-        btn.textContent = nowCompared ? '[CMP ✓]' : '[CMP]';
+        btn.textContent = nowCompared ? 'У порівнянні ✓' : 'Порівняти';
         if (result?.action === 'added') {
-          showToast(`Build #${id} added to comparison queue`, 'info');
+          showToast(`Збірку #${id} додано до порівняння`, 'info');
         } else if (result?.action === 'removed') {
-          showToast(`Build #${id} removed from comparison queue`, 'info');
+          showToast(`Збірку #${id} прибрано з порівняння`, 'info');
         }
       });
     });
@@ -343,10 +347,10 @@ export async function renderBuildsView(container) {
       );
     }
   } catch (err) {
-    if (metaLine) metaLine.textContent = 'ARCHIVE // LOAD FAILED';
+    if (metaLine) metaLine.textContent = 'Не вдалося завантажити збірки.';
     grid.innerHTML = `
       <div class="error-box" style="grid-column:1 / -1;">
-        FAILED TO LOAD BUILDS: ${escapeHtml(formatApiError(err))}
+        Помилка завантаження збірок: ${escapeHtml(formatApiError(err))}
       </div>
     `;
     if (paginationEl) paginationEl.innerHTML = '';
@@ -355,8 +359,8 @@ export async function renderBuildsView(container) {
 
 export async function openBuildDetailModal(buildId, onChanged) {
   openModal(
-    `BUILD MANIFEST // #${buildId}`,
-    '<div class="loading-state">LOADING BUILD TELEMETRY</div>',
+    `Збірка #${buildId}`,
+    '<div class="loading-state">Завантаження даних збірки...</div>',
     null,
     { wide: true }
   );
@@ -367,8 +371,8 @@ export async function openBuildDetailModal(buildId, onChanged) {
     renderBuildDetailModal(build, onChanged);
   } catch (err) {
     openModal(
-      `BUILD MANIFEST // #${buildId}`,
-      `<div class="error-box">FAILED TO LOAD BUILD #${escapeHtml(String(buildId))}: ${escapeHtml(formatApiError(err))}</div>`,
+      `Збірка #${buildId}`,
+      `<div class="error-box">Не вдалося завантажити збірку #${escapeHtml(String(buildId))}: ${escapeHtml(formatApiError(err))}</div>`,
       null,
       { wide: true }
     );
@@ -378,17 +382,17 @@ export async function openBuildDetailModal(buildId, onChanged) {
 function renderBuildDetailModal(build, onChanged) {
   const shareUrl = buildShareUrl(build.share_token);
   const visBadge = build.is_public
-    ? '<span class="badge badge-green">PUBLIC</span>'
-    : '<span class="badge badge-amber">PRIVATE</span>';
+    ? '<span class="badge badge-green">Публічна</span>'
+    : '<span class="badge badge-amber">Приватна</span>';
   const showManage = canManageBuild(build);
 
   const bodyHtml = `
     <div class="build-detail-modal">
       <div class="flex-between mb-md">
         <div>
-          <h3 style="font-size:18px;">${escapeHtml(build.title || `BUILD #${build.id}`)}</h3>
-          <div class="text-muted mono mt-sm" style="font-size:11px;">
-            AUTHOR: ${escapeHtml(build.author || 'UNKNOWN')} // ID: #${escapeHtml(String(build.id))} // CREATED: ${escapeHtml(formatDate(build.created_at))}
+          <h3 style="font-size:18px;">${escapeHtml(build.title || `Збірка #${build.id}`)}</h3>
+          <div class="text-muted mt-sm" style="font-size:12px;">
+            Автор: ${escapeHtml(build.author || 'Невідомий')} • Створено: ${escapeHtml(formatDate(build.created_at))}
           </div>
         </div>
         ${visBadge}
@@ -396,19 +400,19 @@ function renderBuildDetailModal(build, onChanged) {
 
       <div class="telemetry-bar">
         <div class="telemetry-card">
-          <span class="telemetry-label">TOTAL PRICE</span>
+          <span class="telemetry-label">Загальна ціна</span>
           <span class="telemetry-value">${formatPrice(build.total_price, build.total_price_uah)}</span>
         </div>
         <div class="telemetry-card">
-          <span class="telemetry-label">TOTAL TDP</span>
-          <span class="telemetry-value text-amber">${escapeHtml(String(build.total_tdp ?? 0))} W</span>
+          <span class="telemetry-label">Загальний TDP</span>
+          <span class="telemetry-value">${escapeHtml(String(build.total_tdp ?? 0))} Вт</span>
         </div>
         <div class="telemetry-card">
-          <span class="telemetry-label">RECOMMENDED PSU</span>
-          <span class="telemetry-value text-green">${escapeHtml(String(build.recommended_psu_watts ?? 0))} W</span>
+          <span class="telemetry-label">Рекомендований БЖ</span>
+          <span class="telemetry-value">${escapeHtml(String(build.recommended_psu_watts ?? 0))} Вт</span>
         </div>
         <div class="telemetry-card">
-          <span class="telemetry-label">HARDWARE MODULES</span>
+          <span class="telemetry-label">Комплектуючих</span>
           <span class="telemetry-value">${escapeHtml(String(build.items?.length ?? 0))}</span>
         </div>
       </div>
@@ -416,28 +420,27 @@ function renderBuildDetailModal(build, onChanged) {
       ${renderBuildItemsTable(build.items)}
 
       <div class="share-bar mt-md">
-        <span class="badge badge-dim">SHARE URL</span>
+        <span class="badge badge-dim">Посилання</span>
         <code id="modal-share-url" title="${escapeHtml(shareUrl)}">${escapeHtml(shareUrl)}</code>
-        <button type="button" class="btn btn-sm btn-primary" id="modal-copy-share">[COPY SHARE LINK]</button>
-        <a href="#/share/${encodeURIComponent(build.share_token || '')}" class="btn btn-sm btn-ghost" id="modal-open-share">[OPEN]</a>
+        <button type="button" class="btn btn-sm btn-primary" id="modal-copy-share">Копіювати</button>
       </div>
 
       <div id="build-modal-error" class="error-box mt-md" style="display:none;"></div>
 
       <div class="flex-between mt-md" style="padding-top:12px;border-top:1px solid var(--border);">
         <div class="btn-group">
-          <button type="button" class="btn btn-sm" id="modal-export-txt">[EXPORT .TXT]</button>
-          <button type="button" class="btn btn-sm" id="modal-export-json">[EXPORT .JSON]</button>
-          <button type="button" class="btn btn-sm btn-primary" id="modal-load-builder">[LOAD INTO BUILDER]</button>
+          <button type="button" class="btn btn-sm btn-primary" id="modal-load-builder">Відкрити в конструкторі</button>
+          <button type="button" class="btn btn-sm" id="modal-export-txt">Експорт .txt</button>
+          <button type="button" class="btn btn-sm" id="modal-export-json">Експорт .json</button>
         </div>
         ${
           showManage
             ? `
               <div class="btn-group">
-                <button type="button" class="btn btn-sm btn-amber" id="modal-toggle-visibility">
-                  ${build.is_public ? '[SET PRIVATE]' : '[SET PUBLIC]'}
+                <button type="button" class="btn btn-sm btn-ghost" id="modal-toggle-visibility">
+                  ${build.is_public ? 'Зробити приватною' : 'Зробити публічною'}
                 </button>
-                <button type="button" class="btn btn-sm btn-danger" id="modal-delete-build">[DELETE BUILD]</button>
+                <button type="button" class="btn btn-sm btn-danger" id="modal-delete-build">Видалити</button>
               </div>
             `
             : ''
@@ -447,7 +450,7 @@ function renderBuildDetailModal(build, onChanged) {
   `;
 
   openModal(
-    `BUILD MANIFEST // ${build.title || `#${build.id}`}`,
+    build.title || `Збірка #${build.id}`,
     bodyHtml,
     (box) => {
       const errEl = box.querySelector('#build-modal-error');
@@ -460,11 +463,7 @@ function renderBuildDetailModal(build, onChanged) {
       };
 
       box.querySelector('#modal-copy-share')?.addEventListener('click', () => {
-        copyToClipboard(shareUrl, 'SHARE LINK COPIED TO CLIPBOARD');
-      });
-
-      box.querySelector('#modal-open-share')?.addEventListener('click', () => {
-        closeModal();
+        copyToClipboard(shareUrl, 'Посилання скопійовано');
       });
 
       box.querySelector('#modal-export-txt')?.addEventListener('click', () => {
@@ -485,15 +484,18 @@ function renderBuildDetailModal(build, onChanged) {
         btn.disabled = true;
         try {
           const updated = await api.patchBuild(build.id, { is_public: !build.is_public });
-          showToast(`BUILD VISIBILITY SET TO ${updated.is_public ? 'PUBLIC' : 'PRIVATE'}`, 'success');
+          showToast(
+            updated.is_public ? 'Збірку зроблено публічною' : 'Збірку зроблено приватною',
+            'success'
+          );
           renderBuildDetailModal(updated, onChanged);
           if (typeof onChanged === 'function') onChanged();
         } catch (err) {
           btn.disabled = false;
           if (err?.status === 403) {
-            showModalErr('403 FORBIDDEN // ONLY BUILD OWNER OR ADMIN CAN CHANGE VISIBILITY');
+            showModalErr('Недостатньо прав — змінювати видимість може лише автор збірки або адміністратор.');
           } else if (err?.status === 401) {
-            showModalErr('401 UNAUTHORIZED // PLEASE LOGIN FIRST');
+            showModalErr('Потрібна авторизація. Будь ласка, увійдіть в акаунт.');
           } else {
             showModalErr(formatApiError(err));
           }
@@ -502,7 +504,7 @@ function renderBuildDetailModal(build, onChanged) {
 
       box.querySelector('#modal-delete-build')?.addEventListener('click', async (e) => {
         const confirmed = window.confirm(
-          `DELETE BUILD "${build.title || `#${build.id}`}"?\nTHIS ACTION CANNOT BE UNDONE.`
+          `Видалити збірку «${build.title || `#${build.id}`}»?\nЦю дію неможливо скасувати.`
         );
         if (!confirmed) return;
 
@@ -511,14 +513,14 @@ function renderBuildDetailModal(build, onChanged) {
         try {
           await api.deleteBuild(build.id);
           closeModal();
-          showToast(`BUILD #${build.id} DELETED`, 'success');
+          showToast(`Збірку #${build.id} видалено`, 'success');
           if (typeof onChanged === 'function') onChanged();
         } catch (err) {
           btn.disabled = false;
           if (err?.status === 403) {
-            showModalErr('403 FORBIDDEN // ONLY BUILD OWNER OR ADMIN CAN DELETE THIS BUILD');
+            showModalErr('Недостатньо прав — видалити збірку може лише її автор або адміністратор.');
           } else if (err?.status === 401) {
-            showModalErr('401 UNAUTHORIZED // PLEASE LOGIN FIRST');
+            showModalErr('Потрібна авторизація. Будь ласка, увійдіть в акаунт.');
           } else {
             showModalErr(formatApiError(err));
           }
@@ -537,11 +539,11 @@ export async function renderSharedBuildView(container, shareToken) {
       <section class="shared-build-view">
         <div class="panel">
           <div class="panel-header">
-            <span class="panel-title">ERR 400 // MISSING SHARE TOKEN</span>
+            <span class="panel-title">Посилання недійсне</span>
           </div>
           <div class="panel-body">
-            <div class="error-box">No share token was provided in the route.</div>
-            <button type="button" class="btn btn-primary" id="shared-back-btn">[BACK TO BUILDS]</button>
+            <div class="error-box">У посиланні не вказано код доступу до збірки.</div>
+            <button type="button" class="btn btn-primary" id="shared-back-btn">← До збірок</button>
           </div>
         </div>
       </section>
@@ -554,7 +556,7 @@ export async function renderSharedBuildView(container, shareToken) {
 
   container.innerHTML = `
     <section class="shared-build-view">
-      <div class="loading-state">RESOLVING SHARED MANIFEST // TOKEN: ${escapeHtml(token)}</div>
+      <div class="loading-state">Завантаження спільної збірки...</div>
     </section>
   `;
 
@@ -567,38 +569,38 @@ export async function renderSharedBuildView(container, shareToken) {
       <section class="shared-build-view">
         <div class="panel">
           <div class="panel-header">
-            <span class="panel-title">SHARED RIG MANIFEST // TOKEN: ${escapeHtml(build.share_token || token)}</span>
+            <span class="panel-title">Спільна збірка ПК</span>
             <span class="badge ${build.is_public ? 'badge-green' : 'badge-amber'}">
-              ${build.is_public ? 'PUBLIC' : 'PRIVATE SHARE LINK'}
+              ${build.is_public ? 'Публічна' : 'Доступ за посиланням'}
             </span>
           </div>
 
           <div class="panel-body">
             <div class="section-header" style="margin-bottom:14px;">
               <div>
-                <h1 class="section-title">${escapeHtml(build.title || `BUILD #${build.id}`)}</h1>
-                <div class="section-subtitle mono">
-                  AUTHOR: ${escapeHtml(build.author || 'UNKNOWN')} // CREATED: ${escapeHtml(formatDate(build.created_at))}
+                <h1 class="section-title">${escapeHtml(build.title || `Збірка #${build.id}`)}</h1>
+                <div class="section-subtitle">
+                  Автор: ${escapeHtml(build.author || 'Невідомий')} • Створено: ${escapeHtml(formatDate(build.created_at))}
                 </div>
               </div>
-              <button type="button" class="btn btn-ghost" id="shared-back-btn">[BACK TO BUILDS]</button>
+              <button type="button" class="btn btn-ghost" id="shared-back-btn">← До збірок</button>
             </div>
 
             <div class="telemetry-bar">
               <div class="telemetry-card">
-                <span class="telemetry-label">TOTAL PRICE</span>
+                <span class="telemetry-label">Загальна ціна</span>
                 <span class="telemetry-value">${formatPrice(build.total_price, build.total_price_uah)}</span>
               </div>
               <div class="telemetry-card">
-                <span class="telemetry-label">TOTAL TDP</span>
-                <span class="telemetry-value text-amber">${escapeHtml(String(build.total_tdp ?? 0))} W</span>
+                <span class="telemetry-label">Загальний TDP</span>
+                <span class="telemetry-value">${escapeHtml(String(build.total_tdp ?? 0))} Вт</span>
               </div>
               <div class="telemetry-card">
-                <span class="telemetry-label">RECOMMENDED PSU</span>
-                <span class="telemetry-value text-green">${escapeHtml(String(build.recommended_psu_watts ?? 0))} W</span>
+                <span class="telemetry-label">Рекомендований БЖ</span>
+                <span class="telemetry-value">${escapeHtml(String(build.recommended_psu_watts ?? 0))} Вт</span>
               </div>
               <div class="telemetry-card">
-                <span class="telemetry-label">HARDWARE MODULES</span>
+                <span class="telemetry-label">Комплектуючих</span>
                 <span class="telemetry-value">${escapeHtml(String(build.items?.length ?? 0))}</span>
               </div>
             </div>
@@ -606,18 +608,17 @@ export async function renderSharedBuildView(container, shareToken) {
             ${renderBuildItemsTable(build.items)}
 
             <div class="share-bar mt-md">
-              <span class="badge badge-dim">PERMALINK</span>
+              <span class="badge badge-dim">Посилання</span>
               <code title="${escapeHtml(shareUrl)}">${escapeHtml(shareUrl)}</code>
-              <button type="button" class="btn btn-sm" id="shared-copy-link">[COPY LINK]</button>
+              <button type="button" class="btn btn-sm" id="shared-copy-link">Копіювати посилання</button>
             </div>
 
             <div class="flex-between mt-md" style="padding-top:12px;border-top:1px solid var(--border);">
               <div class="btn-group">
-                <button type="button" class="btn" id="shared-export-txt">[EXPORT .TXT]</button>
-                <button type="button" class="btn" id="shared-export-json">[EXPORT .JSON]</button>
-                <button type="button" class="btn btn-primary" id="shared-clone-builder">[CLONE INTO BUILDER]</button>
+                <button type="button" class="btn btn-primary" id="shared-clone-builder">Скопіювати в конструктор</button>
+                <button type="button" class="btn" id="shared-export-txt">Експорт .txt</button>
               </div>
-              <button type="button" class="btn btn-ghost" id="shared-back-btn-2">[BACK TO BUILDS]</button>
+              <button type="button" class="btn btn-ghost" id="shared-back-btn-2">← До збірок</button>
             </div>
           </div>
         </div>
@@ -625,15 +626,11 @@ export async function renderSharedBuildView(container, shareToken) {
     `;
 
     container.querySelector('#shared-copy-link')?.addEventListener('click', () => {
-      copyToClipboard(shareUrl, 'SHARE LINK COPIED TO CLIPBOARD');
+      copyToClipboard(shareUrl, 'Посилання скопійовано');
     });
 
     container.querySelector('#shared-export-txt')?.addEventListener('click', () => {
       exportBuildTxt(build);
-    });
-
-    container.querySelector('#shared-export-json')?.addEventListener('click', () => {
-      exportBuildJson(build);
     });
 
     container.querySelector('#shared-clone-builder')?.addEventListener('click', async () => {
@@ -641,7 +638,7 @@ export async function renderSharedBuildView(container, shareToken) {
         ...build,
         id: null,
         share_token: null,
-        title: `${build.title || 'SHARED BUILD'} (FORK)`,
+        title: `${build.title || 'Збірка'} (копія)`,
       };
       await loadBuildIntoBuilder(cloned);
       setBuilderMeta({ editingBuildId: null });
@@ -658,15 +655,18 @@ export async function renderSharedBuildView(container, shareToken) {
       <section class="shared-build-view">
         <div class="panel">
           <div class="panel-header">
-            <span class="panel-title">${is404 ? 'ERR 404 // SHARED MANIFEST NOT FOUND' : 'ERR // FAILED TO LOAD SHARED MANIFEST'}</span>
-            <span class="badge badge-red">${is404 ? '404' : 'ERROR'}</span>
+            <span class="panel-title">${is404 ? 'Збірку не знайдено' : 'Помилка завантаження'}</span>
+            <span class="badge badge-red">${is404 ? '404' : 'Помилка'}</span>
           </div>
           <div class="panel-body">
             <div class="error-box">
-              TOKEN: ${escapeHtml(token)}
-              ${escapeHtml(is404 ? '\nThe requested share token is invalid or the build has been deleted.' : `\n${formatApiError(err)}`)}
+              ${
+                is404
+                  ? 'За цим посиланням збірку не знайдено — можливо, код невірний або збірку було видалено.'
+                  : escapeHtml(formatApiError(err))
+              }
             </div>
-            <button type="button" class="btn btn-primary" id="shared-404-back">[BACK TO BUILDS]</button>
+            <button type="button" class="btn btn-primary" id="shared-404-back">← До збірок</button>
           </div>
         </div>
       </section>

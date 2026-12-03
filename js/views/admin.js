@@ -1,5 +1,5 @@
 /**
- * RIG//OS SYS_ADMIN Database Console (Parts, Categories & Manufacturers CRUD)
+ * Керування каталогом (комплектуючі, категорії та виробники)
  */
 
 import { api } from '../api.js';
@@ -108,15 +108,15 @@ const CATEGORY_SPEC_TEMPLATES = {
   },
 };
 
-function formatAdminError(err, fallback = 'OPERATION FAILED') {
+function formatAdminError(err, fallback = 'Не вдалося виконати операцію.') {
   if (err?.status === 401) {
-    return '401 UNAUTHORIZED // PLEASE LOGIN WITH ADMIN CREDENTIALS';
+    return 'Потрібна авторизація (401). Увійдіть в акаунт адміністратора.';
   }
   if (err?.status === 403) {
-    return '403 FORBIDDEN // ADMIN (is_staff=True) PRIVILEGES REQUIRED';
+    return 'Доступ заборонено (403). Для редагування потрібні права адміністратора (is_staff=True).';
   }
   if (err?.status === 409) {
-    return `409 CONFLICT // ${formatApiError(err)}`;
+    return `Конфлікт даних (409): ${formatApiError(err)}`;
   }
   return formatApiError(err) || fallback;
 }
@@ -127,7 +127,7 @@ function renderModalErrorHtml(err) {
 
   if (details && typeof details === 'object' && !Array.isArray(details)) {
     for (const [field, val] of Object.entries(details)) {
-      const label = field.replace(/_/g, ' ').toUpperCase();
+      const label = field.replace(/_/g, ' ');
       if (Array.isArray(val)) {
         for (const msg of val) {
           lines.push(`<div><strong>${escapeHtml(label)}:</strong> ${escapeHtml(String(msg))}</div>`);
@@ -139,7 +139,7 @@ function renderModalErrorHtml(err) {
   }
 
   if (lines.length > 0) {
-    return `<div style="font-weight:700;margin-bottom:4px;">${escapeHtml(formatAdminError(err))}</div>${lines.join('')}`;
+    return `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(formatAdminError(err))}</div>${lines.join('')}`;
   }
   return `<div>${escapeHtml(formatAdminError(err))}</div>`;
 }
@@ -159,29 +159,29 @@ async function refreshCatalogMeta() {
 function validateSpecsJson(rawText) {
   const trimmed = String(rawText || '').trim();
   if (!trimmed) {
-    return { valid: false, error: 'Specs JSON cannot be empty.' };
+    return { valid: false, error: 'Поле характеристик JSON не може бути порожнім.' };
   }
   let parsed;
   try {
     parsed = JSON.parse(trimmed);
   } catch (e) {
-    return { valid: false, error: `Invalid JSON: ${e.message}` };
+    return { valid: false, error: `Некоректний JSON: ${e.message}` };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { valid: false, error: 'Specs must be a JSON object ({ ... }).' };
+    return { valid: false, error: 'Характеристики мають бути JSON-об’єктом ({ ... }).' };
   }
   const keys = Object.keys(parsed);
   if (keys.length === 0) {
-    return { valid: false, error: 'Specs JSON object must contain at least one key.' };
+    return { valid: false, error: 'JSON-об’єкт має містити щонайменше одне поле.' };
   }
   if ('tdp_watts' in parsed && (typeof parsed.tdp_watts !== 'number' || parsed.tdp_watts < 0)) {
-    return { valid: false, error: 'tdp_watts must be a non-negative number.' };
+    return { valid: false, error: 'Поле tdp_watts має бути невід’ємним числом.' };
   }
   if (
     'power_watts' in parsed &&
     (typeof parsed.power_watts !== 'number' || parsed.power_watts < 0)
   ) {
-    return { valid: false, error: 'power_watts must be a non-negative number.' };
+    return { valid: false, error: 'Поле power_watts має бути невід’ємним числом.' };
   }
   return { valid: true, parsed, keyCount: keys.length };
 }
@@ -197,87 +197,81 @@ function getTemplateForCategory(categoryName) {
     }
   }
   return {
-    notes: 'Custom hardware specification',
+    notes: 'Основні характеристики',
     tdp_watts: 0,
   };
 }
 
 export async function renderAdminView(container) {
   const authed = isAuthenticated();
-  const username = state.auth?.user?.username || 'GUEST';
+  const username = state.auth?.user?.username || '';
 
   container.innerHTML = `
     <section class="admin-view">
       <div class="section-header">
         <div>
-          <h1 class="section-title">SYS_ADMIN // HARDWARE DATABASE CONSOLE</h1>
-          <div class="section-subtitle">Manage catalog parts, hardware categories, and manufacturer registry entries.</div>
+          <h1 class="section-title">Керування каталогом</h1>
+          <div class="section-subtitle">Додавання, редагування та видалення комплектуючих, категорій і виробників.</div>
         </div>
         ${
           authed
-            ? `<span class="badge badge-green">OPERATOR: ${escapeHtml(username)}</span>`
-            : `<button type="button" class="btn btn-primary" id="admin-login-btn">[LOGIN AS ADMIN]</button>`
+            ? `<span class="badge badge-green">${escapeHtml(username)}</span>`
+            : `<button type="button" class="btn btn-primary" id="admin-login-btn">Увійти</button>`
         }
       </div>
 
       <div class="panel mb-md">
-        <div class="panel-body flex-between">
-          <div>
-            <div class="mono text-amber" style="font-weight:700;font-size:12px;">
-              PRIVILEGE NOTICE // SERVER-ENFORCED STAFF ACCESS
-            </div>
-            <div class="text-secondary mt-sm" style="font-size:12px;">
-              Write operations (CREATE / EDIT / DELETE) require an authenticated Admin (<code>is_staff=True</code>) account on the backend server.
-              ${
-                authed
-                  ? `Signed in as <strong>${escapeHtml(username)}</strong> — non-staff accounts will receive <code>403 Forbidden</code>.`
-                  : 'You are currently browsing as a Guest (read-only). Sign in with an admin account to modify records.'
-              }
-            </div>
+        <div class="panel-body flex-between" style="padding:10px 14px;">
+          <div class="text-secondary" style="font-size:13px;">
+            Для створення, редагування або видалення записів потрібні права адміністратора (<code>is_staff=True</code>).
+            ${
+              authed
+                ? `Ви увійшли як <strong>${escapeHtml(username)}</strong> — якщо акаунт не має прав адміністратора, сервер поверне помилку 403.`
+                : 'Зараз доступний лише перегляд. Увійдіть в акаунт адміністратора, щоб вносити зміни.'
+            }
           </div>
-          ${
-            !authed
-              ? `<button type="button" class="btn btn-amber btn-sm" id="admin-banner-login">[OPEN LOGIN TERMINAL]</button>`
-              : ''
-          }
         </div>
       </div>
 
-      <div class="tab-strip">
+      <div class="tab-strip" role="tablist">
         <button
           type="button"
+          role="tab"
+          aria-selected="${activeTab === 'parts'}"
           class="tab-btn ${activeTab === 'parts' ? 'active' : ''}"
           data-admin-tab="parts"
         >
-          [PARTS CRUD]
+          Комплектуючі
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected="${activeTab === 'categories'}"
           class="tab-btn ${activeTab === 'categories' ? 'active' : ''}"
           data-admin-tab="categories"
         >
-          [CATEGORIES CRUD]
+          Категорії
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected="${activeTab === 'manufacturers'}"
           class="tab-btn ${activeTab === 'manufacturers' ? 'active' : ''}"
           data-admin-tab="manufacturers"
         >
-          [MANUFACTURERS CRUD]
+          Виробники
         </button>
       </div>
 
       <div id="admin-tab-body">
-        <div class="loading-state">INITIALIZING ADMIN MODULE</div>
+        <div class="loading-state">Завантаження даних...</div>
       </div>
     </section>
   `;
 
-  const triggerLogin = () => {
+  container.querySelector('#admin-login-btn')?.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('rigos:open-auth', { detail: { tab: 'login' } }));
-  };
-  container.querySelector('#admin-login-btn')?.addEventListener('click', triggerLogin);
-  container.querySelector('#admin-banner-login')?.addEventListener('click', triggerLogin);
+  });
 
   container.querySelectorAll('[data-admin-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -301,7 +295,7 @@ export async function renderAdminView(container) {
     try {
       await refreshCatalogMeta();
     } catch {
-      // Handled per-tab below
+      // Обробиться в межах активної вкладки
     }
   }
 
@@ -315,14 +309,14 @@ export async function renderAdminView(container) {
 }
 
 /* =========================================================
- * PARTS CRUD
+ * КОМПЛЕКТУЮЧІ
  * ========================================================= */
 async function renderPartsCrudTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="panel">
       <div class="panel-header">
-        <span class="panel-title">PARTS REGISTRY</span>
-        <button type="button" class="btn btn-primary btn-sm" id="admin-new-part-btn">[+ NEW PART]</button>
+        <span class="panel-title">Комплектуючі</span>
+        <button type="button" class="btn btn-primary btn-sm" id="admin-new-part-btn">+ Додати</button>
       </div>
       <div class="panel-body">
         <form id="admin-parts-search-form" class="filter-bar">
@@ -330,15 +324,15 @@ async function renderPartsCrudTab(bodyEl) {
             type="search"
             id="admin-parts-search"
             class="input"
-            placeholder="QUICK SEARCH PARTS BY TITLE..."
+            placeholder="Пошук за назвою..."
             value="${escapeHtml(partsSearch)}"
           />
-          <button type="submit" class="btn btn-sm">[SEARCH]</button>
-          ${partsSearch ? '<button type="button" class="btn btn-ghost btn-sm" id="admin-parts-clear">[CLEAR]</button>' : ''}
+          <button type="submit" class="btn btn-sm">Знайти</button>
+          ${partsSearch ? '<button type="button" class="btn btn-ghost btn-sm" id="admin-parts-clear">Скинути</button>' : ''}
         </form>
 
         <div id="admin-parts-alert" class="error-box" style="display:none;"></div>
-        <div id="admin-parts-table-wrap" class="loading-state">FETCHING PARTS CATALOG</div>
+        <div id="admin-parts-table-wrap" class="loading-state">Завантаження комплектуючих...</div>
         <div id="admin-parts-pagination"></div>
       </div>
     </div>
@@ -387,27 +381,27 @@ async function renderPartsCrudTab(bodyEl) {
 
     if (parts.length === 0) {
       tableWrap.className = '';
-      tableWrap.innerHTML = '<div class="empty-state">NO PARTS MATCH CURRENT QUERY</div>';
+      tableWrap.innerHTML = '<div class="empty-state">За вашим запитом комплектуючих не знайдено.</div>';
       if (paginationEl) paginationEl.innerHTML = '';
       return;
     }
 
     const rows = parts
       .map((p) => {
-        const catName = p.category?.name || p.category || '--';
-        const mfgName = p.manufacturer?.name || p.manufacturer || '--';
+        const catName = p.category?.name || p.category || '—';
+        const mfgName = p.manufacturer?.name || p.manufacturer || '—';
         return `
           <tr>
             <td class="mono text-muted">#${escapeHtml(String(p.id))}</td>
-            <td style="font-weight:700;color:var(--text);">${escapeHtml(p.title)}</td>
+            <td style="font-weight:600;color:var(--text);">${escapeHtml(p.title)}</td>
             <td><span class="badge">${escapeHtml(catName)}</span></td>
             <td>${escapeHtml(mfgName)}</td>
             <td style="text-align:right;white-space:nowrap;">${formatPrice(p.price, p.price_uah)}</td>
             <td class="mono" style="text-align:right;">${escapeHtml(String(p.rating ?? '0.00'))}</td>
             <td style="text-align:right;white-space:nowrap;">
               <div class="btn-group">
-                <button type="button" class="btn btn-sm" data-part-edit="${escapeHtml(String(p.id))}">[EDIT]</button>
-                <button type="button" class="btn btn-sm btn-danger" data-part-delete="${escapeHtml(String(p.id))}">[DELETE]</button>
+                <button type="button" class="btn btn-sm" data-part-edit="${escapeHtml(String(p.id))}">Редагувати</button>
+                <button type="button" class="btn btn-sm btn-danger" data-part-delete="${escapeHtml(String(p.id))}">Видалити</button>
               </div>
             </td>
           </tr>
@@ -422,12 +416,12 @@ async function renderPartsCrudTab(bodyEl) {
           <thead>
             <tr>
               <th>ID</th>
-              <th>TITLE</th>
-              <th>CATEGORY</th>
-              <th>MANUFACTURER</th>
-              <th style="text-align:right;">PRICE</th>
-              <th style="text-align:right;">RATING</th>
-              <th style="text-align:right;">ACTIONS</th>
+              <th>Назва</th>
+              <th>Категорія</th>
+              <th>Виробник</th>
+              <th style="text-align:right;">Ціна</th>
+              <th style="text-align:right;">Рейтинг</th>
+              <th style="text-align:right;">Дії</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -450,16 +444,16 @@ async function renderPartsCrudTab(bodyEl) {
         const id = Number(btn.getAttribute('data-part-delete'));
         const part = partMap.get(id);
         const title = part?.title || `#${id}`;
-        if (!window.confirm(`DELETE PART "${title}" (#${id})?`)) return;
+        if (!window.confirm(`Видалити комплектуюче «${title}»?`)) return;
 
         btn.disabled = true;
         try {
           await api.deletePart(id);
-          showToast(`PART "${title}" DELETED`, 'success');
+          showToast(`Комплектуюче «${title}» видалено`, 'success');
           renderPartsCrudTab(bodyEl);
         } catch (err) {
           btn.disabled = false;
-          showAlert(formatAdminError(err, 'FAILED TO DELETE PART'));
+          showAlert(formatAdminError(err, 'Не вдалося видалити комплектуюче.'));
         }
       });
     });
@@ -478,7 +472,7 @@ async function renderPartsCrudTab(bodyEl) {
     }
   } catch (err) {
     tableWrap.className = '';
-    tableWrap.innerHTML = `<div class="error-box">${escapeHtml(formatAdminError(err, 'FAILED TO LOAD PARTS'))}</div>`;
+    tableWrap.innerHTML = `<div class="error-box">${escapeHtml(formatAdminError(err, 'Не вдалося завантажити комплектуючі.'))}</div>`;
     if (paginationEl) paginationEl.innerHTML = '';
   }
 }
@@ -518,33 +512,33 @@ function openPartFormModal(existingPart, onSaved) {
 
       <div class="form-grid">
         <div class="form-field full-width">
-          <label for="part-title">TITLE *</label>
+          <label for="part-title">Назва *</label>
           <input
             type="text"
             id="part-title"
             class="input"
             required
             value="${escapeHtml(existingPart?.title || '')}"
-            placeholder="e.g. AMD Ryzen 7 9800X3D"
+            placeholder="Наприклад: AMD Ryzen 7 9800X3D"
           />
         </div>
 
         <div class="form-field">
-          <label for="part-category">CATEGORY *</label>
+          <label for="part-category">Категорія *</label>
           <select id="part-category" class="select" required>
-            ${catOptions || '<option value="">-- NO CATEGORIES --</option>'}
+            ${catOptions || '<option value="">Немає категорій</option>'}
           </select>
         </div>
 
         <div class="form-field">
-          <label for="part-manufacturer">MANUFACTURER *</label>
+          <label for="part-manufacturer">Виробник *</label>
           <select id="part-manufacturer" class="select" required>
-            ${mfgOptions || '<option value="">-- NO MANUFACTURERS --</option>'}
+            ${mfgOptions || '<option value="">Немає виробників</option>'}
           </select>
         </div>
 
         <div class="form-field">
-          <label for="part-price">PRICE (USD) *</label>
+          <label for="part-price">Ціна (USD) *</label>
           <input
             type="number"
             id="part-price"
@@ -558,21 +552,21 @@ function openPartFormModal(existingPart, onSaved) {
         </div>
 
         <div class="form-field full-width">
-          <label for="part-description">DESCRIPTION</label>
+          <label for="part-description">Опис</label>
           <textarea
             id="part-description"
             class="textarea"
             rows="2"
             style="min-height:60px;"
-            placeholder="Hardware summary..."
+            placeholder="Короткий опис комплектуючого..."
           >${escapeHtml(existingPart?.description || '')}</textarea>
         </div>
 
         <div class="form-field full-width">
           <div class="flex-between">
-            <label for="part-specs">SPECS (JSON OBJECT) *</label>
-            <button type="button" class="btn btn-amber btn-sm" id="part-insert-template">
-              [INSERT CATEGORY TEMPLATE]
+            <label for="part-specs">Характеристики (JSON) *</label>
+            <button type="button" class="btn btn-ghost btn-sm" id="part-insert-template">
+              Вставити шаблон
             </button>
           </div>
           <textarea
@@ -582,18 +576,16 @@ function openPartFormModal(existingPart, onSaved) {
             spellcheck="false"
             required
           >${escapeHtml(initialSpecs)}</textarea>
-          <div id="part-specs-status" class="form-hint mono"></div>
+          <div id="part-specs-status" class="form-hint"></div>
         </div>
       </div>
 
       <div class="flex-between mt-md" style="padding-top:12px;border-top:1px solid var(--border);">
-        <span class="text-muted mono" style="font-size:11px;">
-          ${isEdit ? `PUT /api/v1/parts/${existingPart.id}/` : 'POST /api/v1/parts/'}
-        </span>
+        <span></span>
         <div class="btn-group">
-          <button type="button" class="btn btn-ghost" id="part-form-cancel">[CANCEL]</button>
+          <button type="button" class="btn btn-ghost" id="part-form-cancel">Скасувати</button>
           <button type="submit" class="btn btn-primary" id="part-form-submit">
-            ${isEdit ? '[UPDATE PART]' : '[CREATE PART]'}
+            ${isEdit ? 'Зберегти' : 'Створити'}
           </button>
         </div>
       </div>
@@ -601,7 +593,7 @@ function openPartFormModal(existingPart, onSaved) {
   `;
 
   openModal(
-    isEdit ? `ADMIN // EDIT PART #${existingPart.id}` : 'ADMIN // CREATE NEW PART',
+    isEdit ? `Редагувати комплектуюче #${existingPart.id}` : 'Нове комплектуюче',
     html,
     (box) => {
       const form = box.querySelector('#admin-part-form');
@@ -615,11 +607,11 @@ function openPartFormModal(existingPart, onSaved) {
         const check = validateSpecsJson(specsInput?.value || '');
         if (!specsStatus) return check;
         if (check.valid) {
-          specsStatus.className = 'form-hint mono text-green';
-          specsStatus.textContent = `✓ JSON VALID // ${check.keyCount} SPEC KEY(S)`;
+          specsStatus.className = 'form-hint text-green';
+          specsStatus.textContent = `✓ Коректний JSON (полів: ${check.keyCount})`;
         } else {
-          specsStatus.className = 'form-hint mono text-red';
-          specsStatus.textContent = `✗ JSON ERROR // ${check.error}`;
+          specsStatus.className = 'form-hint text-red';
+          specsStatus.textContent = `✗ ${check.error}`;
         }
         return check;
       };
@@ -634,7 +626,7 @@ function openPartFormModal(existingPart, onSaved) {
         if (specsInput) {
           specsInput.value = JSON.stringify(template, null, 2);
           updateSpecsValidation();
-          showToast(`Inserted ${(cat?.name || 'default').toUpperCase()} JSON template`, 'info');
+          showToast(`Вставлено шаблон для категорії «${cat?.name || 'за замовчуванням'}»`, 'info');
         }
       });
 
@@ -670,10 +662,10 @@ function openPartFormModal(existingPart, onSaved) {
         try {
           if (isEdit) {
             await api.updatePart(existingPart.id, payload);
-            showToast(`PART #${existingPart.id} UPDATED`, 'success');
+            showToast(`Комплектуюче #${existingPart.id} оновлено`, 'success');
           } else {
             await api.createPart(payload);
-            showToast(`PART "${payload.title}" CREATED`, 'success');
+            showToast(`Комплектуюче «${payload.title}» створено`, 'success');
           }
           closeModal();
           if (typeof onSaved === 'function') onSaved();
@@ -693,18 +685,18 @@ function openPartFormModal(existingPart, onSaved) {
 }
 
 /* =========================================================
- * CATEGORIES CRUD
+ * КАТЕГОРІЇ
  * ========================================================= */
 async function renderCategoriesCrudTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="panel">
       <div class="panel-header">
-        <span class="panel-title">CATEGORIES REGISTRY</span>
-        <button type="button" class="btn btn-primary btn-sm" id="admin-new-cat-btn">[+ NEW CATEGORY]</button>
+        <span class="panel-title">Категорії</span>
+        <button type="button" class="btn btn-primary btn-sm" id="admin-new-cat-btn">+ Додати</button>
       </div>
       <div class="panel-body">
         <div id="admin-cat-alert" class="error-box" style="display:none;"></div>
-        <div id="admin-cat-table-wrap" class="loading-state">LOADING CATEGORIES</div>
+        <div id="admin-cat-table-wrap" class="loading-state">Завантаження категорій...</div>
       </div>
     </div>
   `;
@@ -731,7 +723,7 @@ async function renderCategoriesCrudTab(bodyEl) {
 
     tableWrap.className = '';
     if (list.length === 0) {
-      tableWrap.innerHTML = '<div class="empty-state">NO CATEGORIES DEFINED</div>';
+      tableWrap.innerHTML = '<div class="empty-state">Категорій ще немає.</div>';
       return;
     }
 
@@ -740,12 +732,12 @@ async function renderCategoriesCrudTab(bodyEl) {
         (cat) => `
           <tr>
             <td class="mono text-muted">#${escapeHtml(String(cat.id))}</td>
-            <td style="font-weight:700;color:var(--text);">${escapeHtml(cat.name)}</td>
-            <td class="text-secondary">${escapeHtml(cat.description || '--')}</td>
+            <td style="font-weight:600;color:var(--text);">${escapeHtml(cat.name)}</td>
+            <td class="text-secondary">${escapeHtml(cat.description || '—')}</td>
             <td style="text-align:right;white-space:nowrap;">
               <div class="btn-group">
-                <button type="button" class="btn btn-sm" data-cat-edit="${escapeHtml(String(cat.id))}">[EDIT]</button>
-                <button type="button" class="btn btn-sm btn-danger" data-cat-delete="${escapeHtml(String(cat.id))}">[DELETE]</button>
+                <button type="button" class="btn btn-sm" data-cat-edit="${escapeHtml(String(cat.id))}">Редагувати</button>
+                <button type="button" class="btn btn-sm btn-danger" data-cat-delete="${escapeHtml(String(cat.id))}">Видалити</button>
               </div>
             </td>
           </tr>
@@ -754,15 +746,15 @@ async function renderCategoriesCrudTab(bodyEl) {
       .join('');
 
     tableWrap.innerHTML = `
-      <div class="text-muted mono mb-sm" style="font-size:11px;">TOTAL: ${escapeHtml(String(list.length))} CATEGORY(IES)</div>
+      <div class="text-muted mb-sm" style="font-size:12px;">Усього категорій: ${escapeHtml(String(list.length))}</div>
       <div class="table-wrap">
         <table class="term-table">
           <thead>
             <tr>
               <th>ID</th>
-              <th>NAME</th>
-              <th>DESCRIPTION</th>
-              <th style="text-align:right;">ACTIONS</th>
+              <th>Назва</th>
+              <th>Опис</th>
+              <th style="text-align:right;">Дії</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -785,23 +777,23 @@ async function renderCategoriesCrudTab(bodyEl) {
         const id = Number(btn.getAttribute('data-cat-delete'));
         const cat = catMap.get(id);
         const name = cat?.name || `#${id}`;
-        if (!window.confirm(`DELETE CATEGORY "${name}" (#${id})?`)) return;
+        if (!window.confirm(`Видалити категорію «${name}»?`)) return;
 
         btn.disabled = true;
         try {
           await api.deleteCategory(id);
           await refreshCatalogMeta();
-          showToast(`CATEGORY "${name}" DELETED`, 'success');
+          showToast(`Категорію «${name}» видалено`, 'success');
           renderCategoriesCrudTab(bodyEl);
         } catch (err) {
           btn.disabled = false;
-          showAlert(formatAdminError(err, 'FAILED TO DELETE CATEGORY'));
+          showAlert(formatAdminError(err, 'Не вдалося видалити категорію.'));
         }
       });
     });
   } catch (err) {
     tableWrap.className = '';
-    tableWrap.innerHTML = `<div class="error-box">${escapeHtml(formatAdminError(err, 'FAILED TO LOAD CATEGORIES'))}</div>`;
+    tableWrap.innerHTML = `<div class="error-box">${escapeHtml(formatAdminError(err, 'Не вдалося завантажити категорії.'))}</div>`;
   }
 }
 
@@ -814,30 +806,28 @@ function openCategoryFormModal(existingCat, onSaved) {
 
       <div class="form-grid">
         <div class="form-field full-width">
-          <label for="cat-name">NAME *</label>
+          <label for="cat-name">Назва *</label>
           <input
             type="text"
             id="cat-name"
             class="input"
             required
             value="${escapeHtml(existingCat?.name || '')}"
-            placeholder="e.g. Case Fans"
+            placeholder="Наприклад: Вентилятори"
           />
         </div>
         <div class="form-field full-width">
-          <label for="cat-description">DESCRIPTION</label>
-          <textarea id="cat-description" class="textarea" rows="3" placeholder="Category notes...">${escapeHtml(existingCat?.description || '')}</textarea>
+          <label for="cat-description">Опис</label>
+          <textarea id="cat-description" class="textarea" rows="3" placeholder="Опис категорії...">${escapeHtml(existingCat?.description || '')}</textarea>
         </div>
       </div>
 
       <div class="flex-between mt-md" style="padding-top:12px;border-top:1px solid var(--border);">
-        <span class="text-muted mono" style="font-size:11px;">
-          ${isEdit ? `PUT /api/v1/categories/${existingCat.id}/` : 'POST /api/v1/categories/'}
-        </span>
+        <span></span>
         <div class="btn-group">
-          <button type="button" class="btn btn-ghost" id="cat-form-cancel">[CANCEL]</button>
+          <button type="button" class="btn btn-ghost" id="cat-form-cancel">Скасувати</button>
           <button type="submit" class="btn btn-primary" id="cat-form-submit">
-            ${isEdit ? '[UPDATE CATEGORY]' : '[CREATE CATEGORY]'}
+            ${isEdit ? 'Зберегти' : 'Створити'}
           </button>
         </div>
       </div>
@@ -845,7 +835,7 @@ function openCategoryFormModal(existingCat, onSaved) {
   `;
 
   openModal(
-    isEdit ? `ADMIN // EDIT CATEGORY #${existingCat.id}` : 'ADMIN // CREATE CATEGORY',
+    isEdit ? `Редагувати категорію #${existingCat.id}` : 'Нова категорія',
     html,
     (box) => {
       const errEl = box.querySelector('#cat-form-error');
@@ -869,10 +859,10 @@ function openCategoryFormModal(existingCat, onSaved) {
         try {
           if (isEdit) {
             await api.updateCategory(existingCat.id, payload);
-            showToast(`CATEGORY "${payload.name}" UPDATED`, 'success');
+            showToast(`Категорію «${payload.name}» оновлено`, 'success');
           } else {
             await api.createCategory(payload);
-            showToast(`CATEGORY "${payload.name}" CREATED`, 'success');
+            showToast(`Категорію «${payload.name}» створено`, 'success');
           }
           await refreshCatalogMeta();
           closeModal();
@@ -892,18 +882,18 @@ function openCategoryFormModal(existingCat, onSaved) {
 }
 
 /* =========================================================
- * MANUFACTURERS CRUD
+ * ВИРОБНИКИ
  * ========================================================= */
 async function renderManufacturersCrudTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="panel">
       <div class="panel-header">
-        <span class="panel-title">MANUFACTURERS REGISTRY</span>
-        <button type="button" class="btn btn-primary btn-sm" id="admin-new-mfg-btn">[+ NEW MANUFACTURER]</button>
+        <span class="panel-title">Виробники</span>
+        <button type="button" class="btn btn-primary btn-sm" id="admin-new-mfg-btn">+ Додати</button>
       </div>
       <div class="panel-body">
         <div id="admin-mfg-alert" class="error-box" style="display:none;"></div>
-        <div id="admin-mfg-table-wrap" class="loading-state">LOADING MANUFACTURERS</div>
+        <div id="admin-mfg-table-wrap" class="loading-state">Завантаження виробників...</div>
       </div>
     </div>
   `;
@@ -930,7 +920,7 @@ async function renderManufacturersCrudTab(bodyEl) {
 
     tableWrap.className = '';
     if (list.length === 0) {
-      tableWrap.innerHTML = '<div class="empty-state">NO MANUFACTURERS DEFINED</div>';
+      tableWrap.innerHTML = '<div class="empty-state">Виробників ще немає.</div>';
       return;
     }
 
@@ -939,19 +929,19 @@ async function renderManufacturersCrudTab(bodyEl) {
         const safeUrl = m.website && /^https?:\/\//i.test(m.website) ? m.website : '';
         const siteCell = safeUrl
           ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(m.website)}</a>`
-          : escapeHtml(m.website || '--');
+          : escapeHtml(m.website || '—');
 
         return `
           <tr>
             <td class="mono text-muted">#${escapeHtml(String(m.id))}</td>
-            <td style="font-weight:700;color:var(--text);">${escapeHtml(m.name)}</td>
-            <td>${escapeHtml(m.country || '--')}</td>
+            <td style="font-weight:600;color:var(--text);">${escapeHtml(m.name)}</td>
+            <td>${escapeHtml(m.country || '—')}</td>
             <td>${siteCell}</td>
-            <td class="text-secondary">${escapeHtml(m.description || '--')}</td>
+            <td class="text-secondary">${escapeHtml(m.description || '—')}</td>
             <td style="text-align:right;white-space:nowrap;">
               <div class="btn-group">
-                <button type="button" class="btn btn-sm" data-mfg-edit="${escapeHtml(String(m.id))}">[EDIT]</button>
-                <button type="button" class="btn btn-sm btn-danger" data-mfg-delete="${escapeHtml(String(m.id))}">[DELETE]</button>
+                <button type="button" class="btn btn-sm" data-mfg-edit="${escapeHtml(String(m.id))}">Редагувати</button>
+                <button type="button" class="btn btn-sm btn-danger" data-mfg-delete="${escapeHtml(String(m.id))}">Видалити</button>
               </div>
             </td>
           </tr>
@@ -960,17 +950,17 @@ async function renderManufacturersCrudTab(bodyEl) {
       .join('');
 
     tableWrap.innerHTML = `
-      <div class="text-muted mono mb-sm" style="font-size:11px;">TOTAL: ${escapeHtml(String(list.length))} MANUFACTURER(S)</div>
+      <div class="text-muted mb-sm" style="font-size:12px;">Усього виробників: ${escapeHtml(String(list.length))}</div>
       <div class="table-wrap">
         <table class="term-table">
           <thead>
             <tr>
               <th>ID</th>
-              <th>NAME</th>
-              <th>COUNTRY</th>
-              <th>WEBSITE</th>
-              <th>DESCRIPTION</th>
-              <th style="text-align:right;">ACTIONS</th>
+              <th>Назва</th>
+              <th>Країна</th>
+              <th>Вебсайт</th>
+              <th>Опис</th>
+              <th style="text-align:right;">Дії</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -993,23 +983,23 @@ async function renderManufacturersCrudTab(bodyEl) {
         const id = Number(btn.getAttribute('data-mfg-delete'));
         const mfg = mfgMap.get(id);
         const name = mfg?.name || `#${id}`;
-        if (!window.confirm(`DELETE MANUFACTURER "${name}" (#${id})?`)) return;
+        if (!window.confirm(`Видалити виробника «${name}»?`)) return;
 
         btn.disabled = true;
         try {
           await api.deleteManufacturer(id);
           await refreshCatalogMeta();
-          showToast(`MANUFACTURER "${name}" DELETED`, 'success');
+          showToast(`Виробника «${name}» видалено`, 'success');
           renderManufacturersCrudTab(bodyEl);
         } catch (err) {
           btn.disabled = false;
-          showAlert(formatAdminError(err, 'FAILED TO DELETE MANUFACTURER'));
+          showAlert(formatAdminError(err, 'Не вдалося видалити виробника.'));
         }
       });
     });
   } catch (err) {
     tableWrap.className = '';
-    tableWrap.innerHTML = `<div class="error-box">${escapeHtml(formatAdminError(err, 'FAILED TO LOAD MANUFACTURERS'))}</div>`;
+    tableWrap.innerHTML = `<div class="error-box">${escapeHtml(formatAdminError(err, 'Не вдалося завантажити виробників.'))}</div>`;
   }
 }
 
@@ -1022,28 +1012,28 @@ function openManufacturerFormModal(existingMfg, onSaved) {
 
       <div class="form-grid">
         <div class="form-field">
-          <label for="mfg-name">NAME *</label>
+          <label for="mfg-name">Назва *</label>
           <input
             type="text"
             id="mfg-name"
             class="input"
             required
             value="${escapeHtml(existingMfg?.name || '')}"
-            placeholder="e.g. Seasonic"
+            placeholder="Наприклад: Seasonic"
           />
         </div>
         <div class="form-field">
-          <label for="mfg-country">COUNTRY</label>
+          <label for="mfg-country">Країна</label>
           <input
             type="text"
             id="mfg-country"
             class="input"
             value="${escapeHtml(existingMfg?.country || '')}"
-            placeholder="e.g. Taiwan"
+            placeholder="Наприклад: Тайвань"
           />
         </div>
         <div class="form-field full-width">
-          <label for="mfg-website">WEBSITE URL</label>
+          <label for="mfg-website">Вебсайт</label>
           <input
             type="url"
             id="mfg-website"
@@ -1053,19 +1043,17 @@ function openManufacturerFormModal(existingMfg, onSaved) {
           />
         </div>
         <div class="form-field full-width">
-          <label for="mfg-description">DESCRIPTION</label>
-          <textarea id="mfg-description" class="textarea" rows="3" placeholder="Manufacturer notes...">${escapeHtml(existingMfg?.description || '')}</textarea>
+          <label for="mfg-description">Опис</label>
+          <textarea id="mfg-description" class="textarea" rows="3" placeholder="Короткий опис виробника...">${escapeHtml(existingMfg?.description || '')}</textarea>
         </div>
       </div>
 
       <div class="flex-between mt-md" style="padding-top:12px;border-top:1px solid var(--border);">
-        <span class="text-muted mono" style="font-size:11px;">
-          ${isEdit ? `PUT /api/v1/manufacturers/${existingMfg.id}/` : 'POST /api/v1/manufacturers/'}
-        </span>
+        <span></span>
         <div class="btn-group">
-          <button type="button" class="btn btn-ghost" id="mfg-form-cancel">[CANCEL]</button>
+          <button type="button" class="btn btn-ghost" id="mfg-form-cancel">Скасувати</button>
           <button type="submit" class="btn btn-primary" id="mfg-form-submit">
-            ${isEdit ? '[UPDATE MANUFACTURER]' : '[CREATE MANUFACTURER]'}
+            ${isEdit ? 'Зберегти' : 'Створити'}
           </button>
         </div>
       </div>
@@ -1073,7 +1061,7 @@ function openManufacturerFormModal(existingMfg, onSaved) {
   `;
 
   openModal(
-    isEdit ? `ADMIN // EDIT MANUFACTURER #${existingMfg.id}` : 'ADMIN // CREATE MANUFACTURER',
+    isEdit ? `Редагувати виробника #${existingMfg.id}` : 'Новий виробник',
     html,
     (box) => {
       const errEl = box.querySelector('#mfg-form-error');
@@ -1099,10 +1087,10 @@ function openManufacturerFormModal(existingMfg, onSaved) {
         try {
           if (isEdit) {
             await api.updateManufacturer(existingMfg.id, payload);
-            showToast(`MANUFACTURER "${payload.name}" UPDATED`, 'success');
+            showToast(`Виробника «${payload.name}» оновлено`, 'success');
           } else {
             await api.createManufacturer(payload);
-            showToast(`MANUFACTURER "${payload.name}" CREATED`, 'success');
+            showToast(`Виробника «${payload.name}» створено`, 'success');
           }
           await refreshCatalogMeta();
           closeModal();

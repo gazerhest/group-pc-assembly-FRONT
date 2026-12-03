@@ -1,10 +1,5 @@
 /**
- * RIG//OS Side-by-Side Comparison Matrix
- * Two sub-tabs:
- *  - [01] PARTS MATRIX: Category-consistent hardware spec comparison with dynamic union of
- *    all spec keys, amber .diff-row highlighting, [SHOW DIFFS ONLY] toggle & quick-add bar.
- *  - [02] BUILDS MATRIX: Side-by-side build cost, TDP, recommended PSU, items count & metadata
- *    comparison with lowest-price / power-draw delta callouts & quick-add dropdown.
+ * Сторінка порівняння комплектуючих та готових збірок ПК
  */
 
 import { api } from '../api.js';
@@ -36,23 +31,78 @@ const PRIORITY_SPEC_KEYS = [
   'threads',
   'base_clock_ghz',
   'boost_clock_ghz',
+  'max_boost_ghz',
   'tdp_watts',
   'power_watts',
   'max_tdp_watts',
   'vram_gb',
+  'vram',
   'capacity_gb',
   'speed_mhz',
+  'frequency_mhz',
   'form_factor',
   'supported_motherboards',
   'supported_sockets',
   'interface',
   'efficiency',
+  'efficiency_rating',
   'modular',
+  'modularity',
   'length_mm',
   'max_gpu_length_mm',
   'height_mm',
   'max_cooler_height_mm',
 ];
+
+const SPEC_LABELS_UK = {
+  socket: 'Сокет',
+  chipset: 'Чипсет',
+  chipset_model: 'Графічний чип',
+  memory_type: "Тип пам'яті",
+  max_memory_gb: "Макс. обсяг пам'яті (ГБ)",
+  cores: 'Ядра',
+  threads: 'Потоки',
+  base_clock_ghz: 'Базова частота (ГГц)',
+  boost_clock_ghz: 'Турбо-частота (ГГц)',
+  max_boost_ghz: 'Макс. частота (ГГц)',
+  core_clock_mhz: 'Базова частота (МГц)',
+  boost_clock_mhz: 'Турбо-частота (МГц)',
+  tdp_watts: 'TDP',
+  power_watts: 'Потужність',
+  max_tdp_watts: 'Макс. TDP',
+  recommended_psu_watts: 'Рекомендований БЖ',
+  vram_gb: "Відеопам'ять (ГБ)",
+  vram: "Відеопам'ять",
+  capacity_gb: 'Обсяг (ГБ)',
+  speed_mhz: 'Частота (МГц)',
+  frequency_mhz: 'Частота (МГц)',
+  cas_latency: 'Таймінг CL',
+  form_factor: 'Форм-фактор',
+  supported_motherboards: 'Підтримка плат',
+  supported_sockets: 'Підтримка сокетів',
+  interface: 'Інтерфейс',
+  pcie_version: 'Версія PCIe',
+  efficiency: 'Сертифікат ККД',
+  efficiency_rating: 'Сертифікат ККД',
+  modular: 'Модульність',
+  modularity: 'Модульність',
+  length_mm: 'Довжина',
+  max_gpu_length_mm: 'Макс. довжина відеокарти',
+  height_mm: 'Висота',
+  max_cooler_height_mm: 'Макс. висота кулера',
+  max_radiator_mm: 'Макс. радіатор',
+  radiator_size_mm: 'Розмір радіатора',
+  cooler_type: 'Тип охолодження',
+  case_type: 'Типорозмір корпусу',
+  type: 'Тип',
+  has_wifi: 'Wi-Fi',
+  integrated_graphics: 'Вбудована графіка',
+  microarchitecture: 'Архітектура',
+  color: 'Колір',
+  noise_level_db: 'Рівень шуму (дБ)',
+  rpm: 'Оберти (об/хв)',
+  cache_mb: 'Кеш (МБ)',
+};
 
 const compareUI = {
   activeTab: null, // 'parts' | 'builds'
@@ -78,40 +128,48 @@ let buildsCompareSeq = 0;
 let quickPartsSeq = 0;
 
 function humanizeSpecKey(key) {
-  return String(key)
+  if (key in SPEC_LABELS_UK) return SPEC_LABELS_UK[key];
+  const cleaned = String(key)
     .replace(/_/g, ' ')
     .replace(/\btdp\b/gi, 'TDP')
     .replace(/\bvram\b/gi, 'VRAM')
-    .replace(/\bpsu\b/gi, 'PSU')
+    .replace(/\bpsu\b/gi, 'БЖ')
     .replace(/\bgpu\b/gi, 'GPU')
     .replace(/\bcpu\b/gi, 'CPU')
     .replace(/\bram\b/gi, 'RAM')
     .replace(/\bpcie\b/gi, 'PCIe')
     .replace(/\bnvme\b/gi, 'NVMe')
-    .replace(/\bmm\b/gi, '(mm)')
-    .replace(/\bgb\b/gi, '(GB)')
-    .replace(/\bmhz\b/gi, '(MHz)')
-    .replace(/\bghz\b/gi, '(GHz)')
-    .toUpperCase();
+    .replace(/\busb\b/gi, 'USB')
+    .replace(/\bsata\b/gi, 'SATA')
+    .replace(/\bmm\b/gi, '(мм)')
+    .replace(/\bgb\b/gi, '(ГБ)')
+    .replace(/\bmhz\b/gi, '(МГц)')
+    .replace(/\bghz\b/gi, '(ГГц)');
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
 function formatSpecDisplay(key, value) {
-  if (value === null || value === undefined || value === '') return '--';
-  if (typeof value === 'boolean') return value ? 'YES' : 'NO';
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Так' : 'Ні';
   if (Array.isArray(value)) {
     if (key === 'memory_type' && value.length === 2) {
-      return `${value[0]} (${value[1]} slots/sticks)`;
+      return `${value[0]} (×${value[1]})`;
     }
     return value.join(', ');
   }
   if (typeof value === 'object') {
     return JSON.stringify(value);
   }
-  if (key === 'tdp_watts' || key === 'power_watts' || key === 'max_tdp_watts') {
-    return `${value} W`;
+  if (
+    key === 'tdp_watts' ||
+    key === 'power_watts' ||
+    key === 'max_tdp_watts' ||
+    key === 'recommended_psu_watts'
+  ) {
+    return `${value} Вт`;
   }
   if (key.endsWith('_mm')) {
-    return `${value} mm`;
+    return `${value} мм`;
   }
   return String(value);
 }
@@ -141,11 +199,12 @@ function valuesDiffer(values) {
   return set.size > 1;
 }
 
-function formatIsoDate(iso) {
-  if (!iso) return '--';
+function formatDate(iso) {
+  if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
-  return d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function getNumericExtremes(items, getter) {
@@ -169,7 +228,7 @@ async function ensureCategoriesLoaded() {
       return cats;
     }
   } catch {
-    // Non-fatal
+    // Не критично
   }
   return state.categories || [];
 }
@@ -217,7 +276,7 @@ function orderByIds(records, idOrder) {
 }
 
 /**
- * Main Compare View entry point.
+ * Точка входу для сторінки порівняння
  */
 export async function renderCompareView(container) {
   if (!container) return;
@@ -229,7 +288,6 @@ export async function renderCompareView(container) {
 
   compareUI.activeContainer = container;
 
-  // Smart default tab selection on initial visit
   if (!compareUI.activeTab) {
     compareUI.activeTab =
       state.compare.partIds.length === 0 && state.compare.buildIds.length > 0
@@ -240,15 +298,10 @@ export async function renderCompareView(container) {
   container.innerHTML = `
     <div class="section-header">
       <div>
-        <h1 class="section-title">COMPARISON MATRIX</h1>
+        <h1 class="section-title">Порівняння</h1>
         <div class="section-subtitle">
-          Side-by-side hardware telemetry diffing &amp; full-rig power/cost benchmarking
+          Порівнюйте характеристики комплектуючих та параметри готових збірок поруч.
         </div>
-      </div>
-      <div class="btn-group">
-        <a href="#/catalog" class="btn btn-ghost btn-sm">[CATALOG]</a>
-        <a href="#/builder" class="btn btn-ghost btn-sm">[BUILDER]</a>
-        <a href="#/builds" class="btn btn-ghost btn-sm">[BUILDS]</a>
       </div>
     </div>
 
@@ -279,7 +332,7 @@ export async function renderCompareView(container) {
   }
 
   /* ------------------------------------------------------------------------
-   * Sub-tabs header
+   * Вкладки
    * ---------------------------------------------------------------------- */
 
   function renderTabs() {
@@ -294,7 +347,7 @@ export async function renderCompareView(container) {
         class="tab-btn${compareUI.activeTab === 'parts' ? ' active' : ''}"
         data-compare-tab="parts"
       >
-        [01] PARTS MATRIX (${partCount})
+        Деталі (${partCount})
       </button>
       <button
         type="button"
@@ -303,13 +356,13 @@ export async function renderCompareView(container) {
         class="tab-btn${compareUI.activeTab === 'builds' ? ' active' : ''}"
         data-compare-tab="builds"
       >
-        [02] BUILDS MATRIX (${buildCount})
+        Збірки (${buildCount})
       </button>
     `;
   }
 
   /* ------------------------------------------------------------------------
-   * Data Fetchers
+   * Завантаження даних
    * ---------------------------------------------------------------------- */
 
   async function fetchQuickPartsForCategory(categoryId) {
@@ -374,7 +427,6 @@ export async function renderCompareView(container) {
       compareUI.partsData = list;
       updateNbuRateFromPart(list);
 
-      // Sync category lock if state didn't have one yet
       if (list.length > 0 && !state.compare.partCategory && list[0].category) {
         state.compare.partCategory = list[0].category;
       }
@@ -460,7 +512,7 @@ export async function renderCompareView(container) {
   }
 
   /* ------------------------------------------------------------------------
-   * Parts Matrix Stage
+   * Порівняння деталей
    * ---------------------------------------------------------------------- */
 
   function renderQuickPartsSelectOnly() {
@@ -469,14 +521,14 @@ export async function renderCompareView(container) {
     if (!partSelect) return;
 
     if (compareUI.quickPartsLoading) {
-      partSelect.innerHTML = '<option value="">Loading parts...</option>';
+      partSelect.innerHTML = '<option value="">Завантаження деталей...</option>';
       partSelect.disabled = true;
       if (addBtn) addBtn.disabled = true;
       return;
     }
 
     if (!compareUI.quickCategoryId) {
-      partSelect.innerHTML = '<option value="">-- Select category first --</option>';
+      partSelect.innerHTML = '<option value="">Спочатку оберіть категорію</option>';
       partSelect.disabled = true;
       if (addBtn) addBtn.disabled = true;
       return;
@@ -486,7 +538,7 @@ export async function renderCompareView(container) {
     const available = compareUI.quickPartsList;
 
     if (available.length === 0) {
-      partSelect.innerHTML = '<option value="">No parts in this category</option>';
+      partSelect.innerHTML = '<option value="">У цій категорії немає деталей</option>';
       partSelect.disabled = true;
       if (addBtn) addBtn.disabled = true;
       return;
@@ -495,7 +547,7 @@ export async function renderCompareView(container) {
     partSelect.disabled = false;
     if (addBtn) addBtn.disabled = false;
     partSelect.innerHTML = [
-      '<option value="">-- Choose a component to add --</option>',
+      '<option value="">Оберіть комплектуюче...</option>',
       ...available.map((p) => {
         const already = queuedSet.has(Number(p.id));
         const priceLabel = Number.isFinite(Number(p.price))
@@ -503,7 +555,7 @@ export async function renderCompareView(container) {
           : '';
         return `<option value="${Number(p.id)}" ${already ? 'disabled' : ''}>${escapeHtml(
           p.title
-        )}${escapeHtml(priceLabel)}${already ? ' [IN MATRIX]' : ''}</option>`;
+        )}${escapeHtml(priceLabel)}${already ? ' — вже додано' : ''}</option>`;
       }),
     ].join('');
   }
@@ -520,17 +572,17 @@ export async function renderCompareView(container) {
     }
     if (catLockEl) {
       catLockEl.innerHTML = state.compare.partCategory
-        ? `<span class="badge badge-amber">CATEGORY: ${escapeHtml(state.compare.partCategory)}</span>`
-        : '<span class="badge badge-dim">ANY CATEGORY (SAME-CATEGORY COMPARE)</span>';
+        ? `<span class="badge badge-amber">Категорія: ${escapeHtml(state.compare.partCategory)}</span>`
+        : '<span class="badge badge-dim">Порівняння в межах однієї категорії</span>';
     }
 
     if (state.compare.partIds.length === 0) {
       if (diffSummaryEl) diffSummaryEl.textContent = '';
       matrixRoot.innerHTML = `
         <div class="empty-state">
-          <div>NO COMPONENTS QUEUED FOR COMPARISON</div>
+          <div>Список порівняння деталей порожній</div>
           <div class="mt-sm text-muted">
-            Select a category and component from the quick-add bar above, or click [COMPARE] on any item in the Catalog.
+            Оберіть категорію та деталь на панелі вище або натисніть «Порівняти» на картці в каталозі.
           </div>
         </div>
       `;
@@ -538,8 +590,8 @@ export async function renderCompareView(container) {
     }
 
     if (compareUI.partsLoading) {
-      if (diffSummaryEl) diffSummaryEl.textContent = 'SCANNING...';
-      matrixRoot.innerHTML = '<div class="loading-state">LOADING HARDWARE COMPARISON TELEMETRY</div>';
+      if (diffSummaryEl) diffSummaryEl.textContent = 'Завантаження...';
+      matrixRoot.innerHTML = '<div class="loading-state">Завантаження характеристик...</div>';
       return;
     }
 
@@ -549,7 +601,7 @@ export async function renderCompareView(container) {
         <div class="error-box">
           ${escapeHtml(compareUI.partsError)}
           <div class="mt-sm">
-            <button type="button" id="compare-parts-err-clear" class="btn btn-danger btn-sm">[CLEAR QUEUE]</button>
+            <button type="button" id="compare-parts-err-clear" class="btn btn-danger btn-sm">Очистити</button>
           </div>
         </div>
       `;
@@ -563,14 +615,18 @@ export async function renderCompareView(container) {
 
     const parts = compareUI.partsData;
     if (parts.length === 0) {
-      matrixRoot.innerHTML = '<div class="empty-state">NO MATCHING PARTS RETURNED</div>';
+      matrixRoot.innerHTML = '<div class="empty-state">Не знайдено жодного комплектуючого.</div>';
       return;
     }
 
     const priceExtremes = getNumericExtremes(parts, (p) => p.price);
     const ratingExtremes = getNumericExtremes(parts, (p) => p.rating);
+    const tdpExtremes = getNumericExtremes(parts, (p) =>
+      p.specs && p.specs.tdp_watts !== undefined && p.specs.tdp_watts !== null
+        ? p.specs.tdp_watts
+        : NaN
+    );
 
-    // Collect union of all spec keys across all compared parts
     const specKeySet = new Set();
     for (const part of parts) {
       if (part.specs && typeof part.specs === 'object') {
@@ -588,36 +644,33 @@ export async function renderCompareView(container) {
       return ia - ib;
     });
 
-    // Build rows (Standard + Dynamic Specs)
     const rows = [
       {
-        label: 'MANUFACTURER',
+        label: 'Виробник',
         rawValues: parts.map((p) => p.manufacturer || ''),
-        cells: parts.map((p) => escapeHtml(p.manufacturer || '--')),
+        cells: parts.map((p) => escapeHtml(p.manufacturer || '—')),
       },
       {
-        label: 'CATEGORY',
+        label: 'Категорія',
         rawValues: parts.map((p) => p.category || ''),
-        cells: parts.map((p) => `<span class="badge badge-dim">${escapeHtml(p.category || '--')}</span>`),
+        cells: parts.map((p) => `<span class="badge badge-dim">${escapeHtml(p.category || '—')}</span>`),
       },
       {
-        label: 'PRICE',
+        label: 'Ціна',
         rawValues: parts.map((p) => Number(p.price)),
         cells: parts.map((p) => {
           const num = Number(p.price);
           const isLowest = priceExtremes.hasSpread && num === priceExtremes.min;
-          const isHighest = priceExtremes.hasSpread && num === priceExtremes.max;
           return `
             <div class="flex-row" style="gap: 6px;">
               ${formatPrice(p.price, p.price_uah)}
-              ${isLowest ? '<span class="badge badge-green">LOWEST</span>' : ''}
-              ${isHighest ? '<span class="badge badge-amber">HIGHEST</span>' : ''}
+              ${isLowest ? '<span class="badge badge-green">Найдешевша</span>' : ''}
             </div>
           `;
         }),
       },
       {
-        label: 'RATING',
+        label: 'Рейтинг',
         rawValues: parts.map((p) => Number(p.rating || 0)),
         cells: parts.map((p) => {
           const num = Number(p.rating || 0);
@@ -625,18 +678,18 @@ export async function renderCompareView(container) {
           return `
             <div class="flex-row" style="gap: 6px;">
               ${renderRatingBar(p.rating)}
-              ${isBest ? '<span class="badge badge-green">TOP</span>' : ''}
+              ${isBest ? '<span class="badge badge-green">Найвищий рейтинг</span>' : ''}
             </div>
           `;
         }),
       },
       {
-        label: 'DESCRIPTION',
+        label: 'Опис',
         rawValues: parts.map((p) => p.description || ''),
         cells: parts.map((p) =>
           p.description
-            ? `<span class="text-secondary" style="font-size: 11px;">${escapeHtml(p.description)}</span>`
-            : '<span class="text-muted">--</span>'
+            ? `<span class="text-secondary" style="font-size: 12px;">${escapeHtml(p.description)}</span>`
+            : '<span class="text-muted">—</span>'
         ),
       },
       ...sortedSpecKeys.map((key) => ({
@@ -646,9 +699,19 @@ export async function renderCompareView(container) {
         cells: parts.map((p) => {
           const val = p.specs ? p.specs[key] : undefined;
           const formatted = formatSpecDisplay(key, val);
-          return formatted === '--'
-            ? '<span class="text-muted">--</span>'
-            : `<span class="mono">${escapeHtml(formatted)}</span>`;
+          if (formatted === '—') {
+            return '<span class="text-muted">—</span>';
+          }
+          const isMinTdp =
+            key === 'tdp_watts' &&
+            tdpExtremes.hasSpread &&
+            Number(val) === tdpExtremes.min;
+          return `
+            <div class="flex-row" style="gap: 6px;">
+              <span class="mono">${escapeHtml(formatted)}</span>
+              ${isMinTdp ? '<span class="badge badge-green">Мінімальний TDP</span>' : ''}
+            </div>
+          `;
         }),
       })),
     ];
@@ -665,9 +728,9 @@ export async function renderCompareView(container) {
 
     if (diffSummaryEl) {
       if (parts.length < 2) {
-        diffSummaryEl.textContent = 'ADD A 2ND PART TO HIGHLIGHT DIFFERENCES';
+        diffSummaryEl.textContent = 'Додайте ще одну деталь для порівняння відмінностей';
       } else {
-        diffSummaryEl.textContent = `${diffCount} / ${annotatedRows.length} ROWS DIFFER`;
+        diffSummaryEl.textContent = `Відмінностей: ${diffCount} з ${annotatedRows.length}`;
       }
     }
 
@@ -677,25 +740,23 @@ export async function renderCompareView(container) {
           <th style="min-width: 220px; vertical-align: top;">
             <div class="flex-between" style="align-items: flex-start; gap: 6px;">
               <div
-                style="cursor: pointer; color: var(--text); font-size: 13px; text-transform: none; white-space: normal;"
+                style="cursor: pointer; color: var(--text); font-size: 13px; text-transform: none; white-space: normal; font-weight: 600;"
                 data-action="inspect-part"
                 data-part-id="${Number(part.id)}"
-                title="Inspect component details &amp; reviews"
+                title="Переглянути детальну інформацію та відгуки"
               >
                 ${escapeHtml(part.title)}
               </div>
               <button
                 type="button"
-                class="btn btn-danger btn-sm"
+                class="btn btn-ghost btn-sm"
                 data-action="remove-compare-part"
                 data-part-id="${Number(part.id)}"
-                title="Remove from comparison"
+                title="Прибрати з порівняння"
+                aria-label="Прибрати з порівняння"
               >
-                [X]
+                &times;
               </button>
-            </div>
-            <div class="text-muted" style="font-size: 10px; margin-top: 4px;">
-              ID #${Number(part.id)}
             </div>
           </th>
         `
@@ -709,8 +770,8 @@ export async function renderCompareView(container) {
             <td colspan="${parts.length + 1}" class="text-muted" style="text-align: center; padding: 24px;">
               ${
                 parts.length < 2
-                  ? 'Add at least 2 parts to compute differences.'
-                  : 'All specifications are identical across the selected components.'
+                  ? 'Додайте щонайменше 2 деталі, щоб побачити відмінності.'
+                  : 'Усі характеристики обраних деталей однакові.'
               }
             </td>
           </tr>
@@ -719,9 +780,8 @@ export async function renderCompareView(container) {
             .map(
               (row) => `
                 <tr class="${row.isDiff ? 'diff-row' : ''}">
-                  <td style="width: 210px; white-space: nowrap; font-size: 11px; letter-spacing: 0.05em;">
+                  <td style="width: 210px; white-space: nowrap; font-weight: 500;">
                     ${escapeHtml(row.label)}
-                    ${row.isDiff ? ' <span class="badge badge-amber" style="margin-left: 4px;">DIFF</span>' : ''}
                   </td>
                   ${row.cells.map((cellHtml) => `<td>${cellHtml}</td>`).join('')}
                 </tr>
@@ -734,7 +794,7 @@ export async function renderCompareView(container) {
         <table class="term-table">
           <thead>
             <tr>
-              <th style="width: 210px;">TELEMETRY FIELD</th>
+              <th style="width: 210px;">Характеристика</th>
               ${headerCells}
             </tr>
           </thead>
@@ -750,7 +810,6 @@ export async function renderCompareView(container) {
     const categories = await ensureCategoriesLoaded();
     if (!isMounted() || compareUI.activeTab !== 'parts') return;
 
-    // Default quick-add category to locked compare category (or first category)
     if (state.compare.partCategory) {
       const lockedCat = categories.find(
         (c) => c.name.toLowerCase() === state.compare.partCategory.toLowerCase()
@@ -764,17 +823,10 @@ export async function renderCompareView(container) {
 
     stageEl.innerHTML = `
       <div class="panel mb-md">
-        <div class="panel-header">
-          <span class="panel-title">PARTS QUICK-ADD &amp; DIFF CONTROLS</span>
-          <div class="flex-row" style="gap: 8px;">
-            <span id="compare-part-cat-lock"></span>
-            <span id="compare-parts-diff-summary" class="badge badge-dim"></span>
-          </div>
-        </div>
         <div class="panel-body">
-          <div class="filter-bar" style="margin-bottom: 0;">
-            <select id="compare-quick-cat-select" class="select" aria-label="Select category">
-              <option value="">-- Category --</option>
+          <div class="filter-bar" style="margin-bottom: 10px; border: none; padding: 0; background: transparent;">
+            <select id="compare-quick-cat-select" class="select" aria-label="Категорія">
+              <option value="">Категорія...</option>
               ${categories
                 .map(
                   (c) =>
@@ -785,31 +837,35 @@ export async function renderCompareView(container) {
                 .join('')}
             </select>
 
-            <select id="compare-quick-part-select" class="select" style="flex: 1 1 260px;" aria-label="Select part to compare">
-              <option value="">Loading parts...</option>
+            <select id="compare-quick-part-select" class="select" style="flex: 1 1 260px;" aria-label="Комплектуюче">
+              <option value="">Завантаження деталей...</option>
             </select>
 
             <button type="button" id="compare-quick-add-part-btn" class="btn btn-primary btn-sm">
-              [+ ADD PART]
+              Додати
             </button>
 
-            <button
-              type="button"
-              id="compare-diffs-only-parts-btn"
-              class="btn btn-sm ${compareUI.diffsOnlyParts ? 'btn-amber' : 'btn-ghost'}"
-              aria-pressed="${compareUI.diffsOnlyParts}"
-            >
-              [SHOW DIFFS ONLY: ${compareUI.diffsOnlyParts ? 'ON' : 'OFF'}]
-            </button>
+            <label class="checkbox-label" style="margin-left: auto;">
+              <input
+                type="checkbox"
+                id="compare-diffs-only-parts-chk"
+                ${compareUI.diffsOnlyParts ? 'checked' : ''}
+              />
+              <span>Лише відмінності</span>
+            </label>
 
             <button
               type="button"
               id="compare-clear-parts-btn"
-              class="btn btn-danger btn-sm"
+              class="btn btn-ghost btn-sm"
               ${state.compare.partIds.length === 0 ? 'disabled' : ''}
             >
-              [CLEAR ALL]
+              Очистити
             </button>
+          </div>
+          <div class="flex-between" style="font-size: 12px;">
+            <span id="compare-part-cat-lock"></span>
+            <span id="compare-parts-diff-summary" class="text-muted"></span>
           </div>
         </div>
       </div>
@@ -820,7 +876,7 @@ export async function renderCompareView(container) {
     const catSelect = stageEl.querySelector('#compare-quick-cat-select');
     const partSelect = stageEl.querySelector('#compare-quick-part-select');
     const addBtn = stageEl.querySelector('#compare-quick-add-part-btn');
-    const diffsBtn = stageEl.querySelector('#compare-diffs-only-parts-btn');
+    const diffsChk = stageEl.querySelector('#compare-diffs-only-parts-chk');
     const clearBtn = stageEl.querySelector('#compare-clear-parts-btn');
     const matrixRoot = stageEl.querySelector('#compare-parts-matrix-root');
 
@@ -832,7 +888,7 @@ export async function renderCompareView(container) {
     addBtn.addEventListener('click', () => {
       const selectedId = Number(partSelect.value);
       if (!Number.isInteger(selectedId) || selectedId <= 0) {
-        showToast('Select a component from the dropdown first.', 'warning');
+        showToast('Спочатку оберіть комплектуюче зі списку.', 'warning');
         return;
       }
       const partObj = compareUI.quickPartsList.find((p) => Number(p.id) === selectedId);
@@ -840,20 +896,21 @@ export async function renderCompareView(container) {
 
       const res = runCompareMutation(() => toggleComparePart(partObj));
       if (!res.ok) {
-        showToast(res.message || 'Cannot add this part to comparison.', 'warning');
+        const msg =
+          res.action === 'mismatch'
+            ? 'Можна порівнювати деталі лише однієї категорії. Спершу очистіть список.'
+            : res.message || 'Не вдалося додати деталь до порівняння.';
+        showToast(msg, 'warning');
         return;
       }
-      showToast(`Added ${partObj.title} to comparison matrix.`, 'success');
+      showToast(`Додано «${partObj.title}» до порівняння`, 'success');
       renderTabs();
       renderQuickPartsSelectOnly();
       fetchComparedParts();
     });
 
-    diffsBtn.addEventListener('click', () => {
-      compareUI.diffsOnlyParts = !compareUI.diffsOnlyParts;
-      diffsBtn.className = `btn btn-sm ${compareUI.diffsOnlyParts ? 'btn-amber' : 'btn-ghost'}`;
-      diffsBtn.setAttribute('aria-pressed', String(compareUI.diffsOnlyParts));
-      diffsBtn.textContent = `[SHOW DIFFS ONLY: ${compareUI.diffsOnlyParts ? 'ON' : 'OFF'}]`;
+    diffsChk.addEventListener('change', () => {
+      compareUI.diffsOnlyParts = Boolean(diffsChk.checked);
       renderPartsMatrixTable();
     });
 
@@ -861,7 +918,7 @@ export async function renderCompareView(container) {
       runCompareMutation(() => clearCompareParts());
       compareUI.partsData = [];
       compareUI.partsError = '';
-      showToast('Cleared parts comparison queue.', 'info');
+      showToast('Список порівняння деталей очищено', 'info');
       renderTabs();
       renderQuickPartsSelectOnly();
       renderPartsMatrixTable();
@@ -891,7 +948,7 @@ export async function renderCompareView(container) {
   }
 
   /* ------------------------------------------------------------------------
-   * Builds Matrix Stage
+   * Порівняння збірок
    * ---------------------------------------------------------------------- */
 
   function renderQuickBuildsSelectOnly() {
@@ -900,7 +957,7 @@ export async function renderCompareView(container) {
     if (!buildSelect) return;
 
     if (compareUI.quickBuildsLoading) {
-      buildSelect.innerHTML = '<option value="">Loading builds...</option>';
+      buildSelect.innerHTML = '<option value="">Завантаження збірок...</option>';
       buildSelect.disabled = true;
       if (addBtn) addBtn.disabled = true;
       return;
@@ -910,7 +967,7 @@ export async function renderCompareView(container) {
     const list = compareUI.quickBuildsList;
 
     if (list.length === 0) {
-      buildSelect.innerHTML = '<option value="">No builds available</option>';
+      buildSelect.innerHTML = '<option value="">Доступних збірок немає</option>';
       buildSelect.disabled = true;
       if (addBtn) addBtn.disabled = true;
       return;
@@ -919,16 +976,16 @@ export async function renderCompareView(container) {
     buildSelect.disabled = false;
     if (addBtn) addBtn.disabled = false;
     buildSelect.innerHTML = [
-      '<option value="">-- Choose a build to compare --</option>',
+      '<option value="">Оберіть збірку для порівняння...</option>',
       ...list.map((b) => {
         const already = queuedSet.has(Number(b.id));
         const priceLabel = Number.isFinite(Number(b.total_price))
           ? ` — $${Number(b.total_price).toFixed(2)}`
           : '';
-        return `<option value="${Number(b.id)}" ${already ? 'disabled' : ''}>#${Number(
-          b.id
-        )} ${escapeHtml(b.title)} (${escapeHtml(b.author || 'anon')})${escapeHtml(priceLabel)}${
-          already ? ' [IN MATRIX]' : ''
+        return `<option value="${Number(b.id)}" ${already ? 'disabled' : ''}>${escapeHtml(
+          b.title || `Збірка #${b.id}`
+        )} (${escapeHtml(b.author || 'автор невідомий')})${escapeHtml(priceLabel)}${
+          already ? ' — вже додано' : ''
         }</option>`;
       }),
     ].join('');
@@ -948,9 +1005,9 @@ export async function renderCompareView(container) {
       if (diffSummaryEl) diffSummaryEl.textContent = '';
       matrixRoot.innerHTML = `
         <div class="empty-state">
-          <div>NO BUILDS QUEUED FOR COMPARISON</div>
+          <div>Список порівняння збірок порожній</div>
           <div class="mt-sm text-muted">
-            Choose builds from the quick-add dropdown above, or click [COMPARE] on any build in the Builds directory.
+            Оберіть збірки зі списку вище або натисніть «Порівняти» на сторінці збірок.
           </div>
         </div>
       `;
@@ -958,8 +1015,8 @@ export async function renderCompareView(container) {
     }
 
     if (compareUI.buildsLoading) {
-      if (diffSummaryEl) diffSummaryEl.textContent = 'SCANNING...';
-      matrixRoot.innerHTML = '<div class="loading-state">LOADING BUILD BENCHMARK MATRIX</div>';
+      if (diffSummaryEl) diffSummaryEl.textContent = 'Завантаження...';
+      matrixRoot.innerHTML = '<div class="loading-state">Завантаження даних збірок...</div>';
       return;
     }
 
@@ -969,7 +1026,7 @@ export async function renderCompareView(container) {
         <div class="error-box">
           ${escapeHtml(compareUI.buildsError)}
           <div class="mt-sm">
-            <button type="button" id="compare-builds-err-clear" class="btn btn-danger btn-sm">[CLEAR QUEUE]</button>
+            <button type="button" id="compare-builds-err-clear" class="btn btn-danger btn-sm">Очистити</button>
           </div>
         </div>
       `;
@@ -985,8 +1042,8 @@ export async function renderCompareView(container) {
     if (builds.length === 0) {
       matrixRoot.innerHTML = `
         <div class="empty-state">
-          <div>NO ACCESSIBLE BUILDS RETURNED FOR QUEUED IDS</div>
-          <div class="mt-sm text-muted">Private builds require authentication as their owner.</div>
+          <div>Немає доступних збірок для відображення</div>
+          <div class="mt-sm text-muted">Приватні збірки доступні лише їхнім авторам після входу в акаунт.</div>
         </div>
       `;
       return;
@@ -994,71 +1051,55 @@ export async function renderCompareView(container) {
 
     const priceExtremes = getNumericExtremes(builds, (b) => b.total_price);
     const tdpExtremes = getNumericExtremes(builds, (b) => b.total_tdp);
-    const psuExtremes = getNumericExtremes(builds, (b) => b.recommended_psu_watts);
 
     const rows = [
       {
-        label: 'AUTHOR',
+        label: 'Автор',
         rawValues: builds.map((b) => b.author || ''),
-        cells: builds.map((b) => `<span class="text-green mono">${escapeHtml(b.author || '--')}</span>`),
+        cells: builds.map((b) => `<span>${escapeHtml(b.author || '—')}</span>`),
       },
       {
-        label: 'TOTAL PRICE',
+        label: 'Загальна ціна',
         rawValues: builds.map((b) => Number(b.total_price || 0)),
         cells: builds.map((b) => {
           const num = Number(b.total_price || 0);
           const isLowest = priceExtremes.hasSpread && num === priceExtremes.min;
-          const isHighest = priceExtremes.hasSpread && num === priceExtremes.max;
           return `
             <div class="flex-row" style="gap: 6px;">
               ${formatPrice(b.total_price, b.total_price_uah)}
-              ${isLowest ? '<span class="badge badge-green">LOWEST PRICE</span>' : ''}
-              ${isHighest ? '<span class="badge badge-amber">HIGHEST PRICE</span>' : ''}
+              ${isLowest ? '<span class="badge badge-green">Найдешевша</span>' : ''}
             </div>
           `;
         }),
       },
       {
-        label: 'TOTAL TDP (W)',
+        label: 'Загальний TDP',
         rawValues: builds.map((b) => Number(b.total_tdp || 0)),
         cells: builds.map((b) => {
           const num = Number(b.total_tdp || 0);
           const isLowest = tdpExtremes.hasSpread && num === tdpExtremes.min;
-          const isHighest = tdpExtremes.hasSpread && num === tdpExtremes.max;
           return `
             <div class="flex-row" style="gap: 6px;">
-              <span class="mono" style="font-weight: 700;">${escapeHtml(num)} W</span>
-              ${isHighest ? '<span class="badge badge-red">HIGHEST POWER</span>' : ''}
-              ${isLowest ? '<span class="badge badge-green">LOWEST POWER</span>' : ''}
+              <span class="mono" style="font-weight: 600;">${escapeHtml(num)} Вт</span>
+              ${isLowest ? '<span class="badge badge-green">Мінімальний TDP</span>' : ''}
             </div>
           `;
         }),
       },
       {
-        label: 'RECOMMENDED PSU (W)',
+        label: 'Рекомендований БЖ',
         rawValues: builds.map((b) => Number(b.recommended_psu_watts || 0)),
-        cells: builds.map((b) => {
-          const num = Number(b.recommended_psu_watts || 0);
-          const isHighest = psuExtremes.hasSpread && num === psuExtremes.max;
-          const isLowest = psuExtremes.hasSpread && num === psuExtremes.min;
-          return `
-            <div class="flex-row" style="gap: 6px;">
-              <span class="mono">${escapeHtml(num)} W</span>
-              ${isHighest ? '<span class="badge badge-amber">MAX PSU REQ</span>' : ''}
-              ${isLowest ? '<span class="badge badge-green">MIN PSU REQ</span>' : ''}
-            </div>
-          `;
-        }),
+        cells: builds.map((b) => `<span class="mono">${escapeHtml(Number(b.recommended_psu_watts || 0))} Вт</span>`),
       },
       {
-        label: 'ITEMS COUNT',
+        label: 'Кількість деталей',
         rawValues: builds.map((b) => Number(b.items_count || 0)),
-        cells: builds.map((b) => `<span class="mono">${escapeHtml(b.items_count ?? '--')} component(s)</span>`),
+        cells: builds.map((b) => `<span class="mono">${escapeHtml(b.items_count ?? '—')} шт.</span>`),
       },
       {
-        label: 'CREATED DATE',
+        label: 'Дата створення',
         rawValues: builds.map((b) => b.created_at || ''),
-        cells: builds.map((b) => `<span class="text-secondary mono">${escapeHtml(formatIsoDate(b.created_at))}</span>`),
+        cells: builds.map((b) => `<span class="text-secondary">${escapeHtml(formatDate(b.created_at))}</span>`),
       },
     ];
 
@@ -1075,8 +1116,8 @@ export async function renderCompareView(container) {
     if (diffSummaryEl) {
       diffSummaryEl.textContent =
         builds.length < 2
-          ? 'ADD A 2ND BUILD TO COMPARE DELTAS'
-          : `${diffCount} / ${annotatedRows.length} METRICS DIFFER`;
+          ? 'Додайте ще одну збірку для порівняння відмінностей'
+          : `Відмінностей: ${diffCount} з ${annotatedRows.length}`;
     }
 
     const headerCells = builds
@@ -1084,28 +1125,28 @@ export async function renderCompareView(container) {
         (build) => `
           <th style="min-width: 230px; vertical-align: top;">
             <div class="flex-between" style="align-items: flex-start; gap: 6px;">
-              <div style="color: var(--text); font-size: 13px; text-transform: none; white-space: normal;">
-                ${escapeHtml(build.title)}
+              <div style="color: var(--text); font-size: 13px; text-transform: none; white-space: normal; font-weight: 600;">
+                ${escapeHtml(build.title || `Збірка #${build.id}`)}
               </div>
               <button
                 type="button"
-                class="btn btn-danger btn-sm"
+                class="btn btn-ghost btn-sm"
                 data-action="remove-compare-build"
                 data-build-id="${Number(build.id)}"
-                title="Remove build from comparison"
+                title="Прибрати з порівняння"
+                aria-label="Прибрати з порівняння"
               >
-                [X]
+                &times;
               </button>
             </div>
-            <div class="flex-between mt-sm" style="gap: 6px;">
-              <span class="text-muted" style="font-size: 10px;">BUILD #${Number(build.id)}</span>
+            <div class="mt-sm">
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
                 data-action="load-build-in-builder"
                 data-build-id="${Number(build.id)}"
               >
-                [OPEN IN BUILDER]
+                У конструктор
               </button>
             </div>
           </th>
@@ -1120,8 +1161,8 @@ export async function renderCompareView(container) {
             <td colspan="${builds.length + 1}" class="text-muted" style="text-align: center; padding: 24px;">
               ${
                 builds.length < 2
-                  ? 'Add at least 2 builds to highlight differences.'
-                  : 'All metrics are identical across the compared builds.'
+                  ? 'Додайте щонайменше 2 збірки, щоб побачити відмінності.'
+                  : 'Усі параметри обраних збірок однакові.'
               }
             </td>
           </tr>
@@ -1130,9 +1171,8 @@ export async function renderCompareView(container) {
             .map(
               (row) => `
                 <tr class="${row.isDiff ? 'diff-row' : ''}">
-                  <td style="width: 210px; white-space: nowrap; font-size: 11px; letter-spacing: 0.05em;">
+                  <td style="width: 210px; white-space: nowrap; font-weight: 500;">
                     ${escapeHtml(row.label)}
-                    ${row.isDiff ? ' <span class="badge badge-amber" style="margin-left: 4px;">DIFF</span>' : ''}
                   </td>
                   ${row.cells.map((cellHtml) => `<td>${cellHtml}</td>`).join('')}
                 </tr>
@@ -1145,7 +1185,7 @@ export async function renderCompareView(container) {
         <table class="term-table">
           <thead>
             <tr>
-              <th style="width: 210px;">BENCHMARK METRIC</th>
+              <th style="width: 210px;">Параметр</th>
               ${headerCells}
             </tr>
           </thead>
@@ -1160,37 +1200,37 @@ export async function renderCompareView(container) {
   async function renderBuildsStage() {
     stageEl.innerHTML = `
       <div class="panel mb-md">
-        <div class="panel-header">
-          <span class="panel-title">BUILDS QUICK-ADD &amp; BENCHMARK CONTROLS</span>
-          <span id="compare-builds-diff-summary" class="badge badge-dim"></span>
-        </div>
         <div class="panel-body">
-          <div class="filter-bar" style="margin-bottom: 0;">
-            <select id="compare-quick-build-select" class="select" style="flex: 1 1 320px;" aria-label="Select build to compare">
-              <option value="">Loading builds...</option>
+          <div class="filter-bar" style="margin-bottom: 10px; border: none; padding: 0; background: transparent;">
+            <select id="compare-quick-build-select" class="select" style="flex: 1 1 320px;" aria-label="Збірка">
+              <option value="">Завантаження збірок...</option>
             </select>
 
             <button type="button" id="compare-quick-add-build-btn" class="btn btn-primary btn-sm">
-              [+ ADD BUILD]
+              Додати
             </button>
 
-            <button
-              type="button"
-              id="compare-diffs-only-builds-btn"
-              class="btn btn-sm ${compareUI.diffsOnlyBuilds ? 'btn-amber' : 'btn-ghost'}"
-              aria-pressed="${compareUI.diffsOnlyBuilds}"
-            >
-              [SHOW DIFFS ONLY: ${compareUI.diffsOnlyBuilds ? 'ON' : 'OFF'}]
-            </button>
+            <label class="checkbox-label" style="margin-left: auto;">
+              <input
+                type="checkbox"
+                id="compare-diffs-only-builds-chk"
+                ${compareUI.diffsOnlyBuilds ? 'checked' : ''}
+              />
+              <span>Лише відмінності</span>
+            </label>
 
             <button
               type="button"
               id="compare-clear-builds-btn"
-              class="btn btn-danger btn-sm"
+              class="btn btn-ghost btn-sm"
               ${state.compare.buildIds.length === 0 ? 'disabled' : ''}
             >
-              [CLEAR ALL]
+              Очистити
             </button>
+          </div>
+          <div class="flex-between" style="font-size: 12px;">
+            <span></span>
+            <span id="compare-builds-diff-summary" class="text-muted"></span>
           </div>
         </div>
       </div>
@@ -1200,32 +1240,29 @@ export async function renderCompareView(container) {
 
     const buildSelect = stageEl.querySelector('#compare-quick-build-select');
     const addBtn = stageEl.querySelector('#compare-quick-add-build-btn');
-    const diffsBtn = stageEl.querySelector('#compare-diffs-only-builds-btn');
+    const diffsChk = stageEl.querySelector('#compare-diffs-only-builds-chk');
     const clearBtn = stageEl.querySelector('#compare-clear-builds-btn');
     const matrixRoot = stageEl.querySelector('#compare-builds-matrix-root');
 
     addBtn.addEventListener('click', () => {
       const selectedId = Number(buildSelect.value);
       if (!Number.isInteger(selectedId) || selectedId <= 0) {
-        showToast('Select a build from the dropdown first.', 'warning');
+        showToast('Спочатку оберіть збірку зі списку.', 'warning');
         return;
       }
       const res = runCompareMutation(() => toggleCompareBuild(selectedId));
       if (!res.ok) {
-        showToast(res.message || 'Unable to add build.', 'warning');
+        showToast(res.message || 'Не вдалося додати збірку.', 'warning');
         return;
       }
-      showToast(`Added Build #${selectedId} to comparison matrix.`, 'success');
+      showToast(`Збірку #${selectedId} додано до порівняння`, 'success');
       renderTabs();
       renderQuickBuildsSelectOnly();
       fetchComparedBuilds();
     });
 
-    diffsBtn.addEventListener('click', () => {
-      compareUI.diffsOnlyBuilds = !compareUI.diffsOnlyBuilds;
-      diffsBtn.className = `btn btn-sm ${compareUI.diffsOnlyBuilds ? 'btn-amber' : 'btn-ghost'}`;
-      diffsBtn.setAttribute('aria-pressed', String(compareUI.diffsOnlyBuilds));
-      diffsBtn.textContent = `[SHOW DIFFS ONLY: ${compareUI.diffsOnlyBuilds ? 'ON' : 'OFF'}]`;
+    diffsChk.addEventListener('change', () => {
+      compareUI.diffsOnlyBuilds = Boolean(diffsChk.checked);
       renderBuildsMatrixTable();
     });
 
@@ -1233,7 +1270,7 @@ export async function renderCompareView(container) {
       runCompareMutation(() => clearCompareBuilds());
       compareUI.buildsData = [];
       compareUI.buildsError = '';
-      showToast('Cleared builds comparison queue.', 'info');
+      showToast('Список порівняння збірок очищено', 'info');
       renderTabs();
       renderQuickBuildsSelectOnly();
       renderBuildsMatrixTable();
@@ -1269,7 +1306,7 @@ export async function renderCompareView(container) {
   }
 
   /* ------------------------------------------------------------------------
-   * Tab switching & State Subscription
+   * Перемикання вкладок і підписка на стан
    * ---------------------------------------------------------------------- */
 
   tabsEl.addEventListener('click', (e) => {

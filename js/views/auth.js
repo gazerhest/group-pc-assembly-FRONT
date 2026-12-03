@@ -1,10 +1,26 @@
 /**
- * RIG//OS Authentication Terminal Modal & Logout Handler
+ * Модальне вікно входу та реєстрації користувача і обробник виходу
  */
 
 import { api } from '../api.js';
 import { state, decodeJwtPayload, setAuth, clearAuth } from '../state.js';
 import { escapeHtml, showToast, formatApiError, openModal, closeModal } from '../ui.js';
+
+const FIELD_LABELS_UK = {
+  username: "Ім'я користувача",
+  email: 'Email',
+  first_name: "Ім'я",
+  last_name: 'Прізвище',
+  password: 'Пароль',
+  password_confirmation: 'Підтвердження пароля',
+  non_field_errors: 'Помилка',
+  detail: 'Помилка',
+};
+
+function getFieldLabel(field) {
+  if (field in FIELD_LABELS_UK) return FIELD_LABELS_UK[field];
+  return String(field).replace(/_/g, ' ');
+}
 
 function renderFieldErrorsHtml(err) {
   const details = err?.details || err?.raw?.details;
@@ -12,10 +28,7 @@ function renderFieldErrorsHtml(err) {
 
   if (details && typeof details === 'object' && !Array.isArray(details)) {
     for (const [field, val] of Object.entries(details)) {
-      const label =
-        field === 'non_field_errors' || field === 'detail'
-          ? 'ERROR'
-          : field.replace(/_/g, ' ').toUpperCase();
+      const label = getFieldLabel(field);
       if (Array.isArray(val)) {
         for (const msg of val) {
           lines.push(`<div><strong>${escapeHtml(label)}:</strong> ${escapeHtml(String(msg))}</div>`);
@@ -36,7 +49,7 @@ function renderFieldErrorsHtml(err) {
 
   const header = err?.message || err?.raw?.error;
   const headerHtml = header
-    ? `<div style="font-weight:700;margin-bottom:4px;">${escapeHtml(String(header))}</div>`
+    ? `<div style="font-weight:600;margin-bottom:4px;">${escapeHtml(String(header))}</div>`
     : '';
   return `${headerHtml}${lines.join('')}`;
 }
@@ -45,21 +58,25 @@ export function openAuthModal(initialTab = 'login') {
   let activeTab = initialTab === 'register' ? 'register' : 'login';
 
   const html = `
-    <div class="auth-terminal">
-      <div class="tab-strip">
+    <div class="auth-modal">
+      <div class="tab-strip" role="tablist">
         <button
           type="button"
+          role="tab"
+          aria-selected="${activeTab === 'login'}"
           class="tab-btn ${activeTab === 'login' ? 'active' : ''}"
           data-auth-tab="login"
         >
-          [LOGIN]
+          Вхід
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected="${activeTab === 'register'}"
           class="tab-btn ${activeTab === 'register' ? 'active' : ''}"
           data-auth-tab="register"
         >
-          [REGISTER]
+          Реєстрація
         </button>
       </div>
 
@@ -68,7 +85,7 @@ export function openAuthModal(initialTab = 'login') {
       <form id="auth-login-form" style="display:${activeTab === 'login' ? 'block' : 'none'};">
         <div class="form-grid">
           <div class="form-field full-width">
-            <label for="auth-login-username">USERNAME *</label>
+            <label for="auth-login-username">Ім'я користувача *</label>
             <input
               type="text"
               id="auth-login-username"
@@ -76,11 +93,11 @@ export function openAuthModal(initialTab = 'login') {
               class="input"
               required
               autocomplete="username"
-              placeholder="operator_handle"
+              placeholder="Введіть логін"
             />
           </div>
           <div class="form-field full-width">
-            <label for="auth-login-password">PASSWORD *</label>
+            <label for="auth-login-password">Пароль *</label>
             <input
               type="password"
               id="auth-login-password"
@@ -94,10 +111,10 @@ export function openAuthModal(initialTab = 'login') {
         </div>
 
         <div class="flex-between mt-md" style="padding-top:12px;border-top:1px solid var(--border);">
-          <span class="text-muted mono" style="font-size:11px;">JWT BEARER SESSION</span>
+          <span></span>
           <div class="btn-group">
-            <button type="button" class="btn btn-ghost" data-auth-cancel>[CANCEL]</button>
-            <button type="submit" class="btn btn-primary" id="auth-login-submit">[AUTHENTICATE]</button>
+            <button type="button" class="btn btn-ghost" data-auth-cancel>Скасувати</button>
+            <button type="submit" class="btn btn-primary" id="auth-login-submit">Увійти</button>
           </div>
         </div>
       </form>
@@ -105,7 +122,7 @@ export function openAuthModal(initialTab = 'login') {
       <form id="auth-register-form" style="display:${activeTab === 'register' ? 'block' : 'none'};">
         <div class="form-grid">
           <div class="form-field">
-            <label for="auth-reg-username">USERNAME *</label>
+            <label for="auth-reg-username">Ім'я користувача *</label>
             <input
               type="text"
               id="auth-reg-username"
@@ -113,11 +130,11 @@ export function openAuthModal(initialTab = 'login') {
               class="input"
               required
               autocomplete="username"
-              placeholder="operator_handle"
+              placeholder="Придумайте логін"
             />
           </div>
           <div class="form-field">
-            <label for="auth-reg-email">EMAIL *</label>
+            <label for="auth-reg-email">Email *</label>
             <input
               type="email"
               id="auth-reg-email"
@@ -125,35 +142,35 @@ export function openAuthModal(initialTab = 'login') {
               class="input"
               required
               autocomplete="email"
-              placeholder="operator@rigos.local"
+              placeholder="you@example.com"
             />
           </div>
 
           <div class="form-field">
-            <label for="auth-reg-first">FIRST NAME</label>
+            <label for="auth-reg-first">Ім'я</label>
             <input
               type="text"
               id="auth-reg-first"
               name="first_name"
               class="input"
               autocomplete="given-name"
-              placeholder="Optional"
+              placeholder="Необов'язково"
             />
           </div>
           <div class="form-field">
-            <label for="auth-reg-last">LAST NAME</label>
+            <label for="auth-reg-last">Прізвище</label>
             <input
               type="text"
               id="auth-reg-last"
               name="last_name"
               class="input"
               autocomplete="family-name"
-              placeholder="Optional"
+              placeholder="Необов'язково"
             />
           </div>
 
           <div class="form-field">
-            <label for="auth-reg-password">PASSWORD *</label>
+            <label for="auth-reg-password">Пароль *</label>
             <input
               type="password"
               id="auth-reg-password"
@@ -162,11 +179,11 @@ export function openAuthModal(initialTab = 'login') {
               required
               minlength="8"
               autocomplete="new-password"
-              placeholder="Min 8 characters"
+              placeholder="Мінімум 8 символів"
             />
           </div>
           <div class="form-field">
-            <label for="auth-reg-password-confirm">CONFIRM PASSWORD *</label>
+            <label for="auth-reg-password-confirm">Підтвердження пароля *</label>
             <input
               type="password"
               id="auth-reg-password-confirm"
@@ -175,26 +192,29 @@ export function openAuthModal(initialTab = 'login') {
               required
               minlength="8"
               autocomplete="new-password"
-              placeholder="Repeat password"
+              placeholder="Повторіть пароль"
             />
           </div>
         </div>
 
         <div class="flex-between mt-md" style="padding-top:12px;border-top:1px solid var(--border);">
-          <span class="text-muted mono" style="font-size:11px;">CREATES OPERATOR ACCOUNT &amp; ISSUES JWT</span>
+          <span></span>
           <div class="btn-group">
-            <button type="button" class="btn btn-ghost" data-auth-cancel>[CANCEL]</button>
-            <button type="submit" class="btn btn-primary" id="auth-register-submit">[REGISTER OPERATOR]</button>
+            <button type="button" class="btn btn-ghost" data-auth-cancel>Скасувати</button>
+            <button type="submit" class="btn btn-primary" id="auth-register-submit">Зареєструватися</button>
           </div>
         </div>
       </form>
     </div>
   `;
 
-  openModal('AUTH // ACCESS TERMINAL', html, (box) => {
+  const initialTitle = activeTab === 'register' ? 'Реєстрація' : 'Вхід в акаунт';
+
+  openModal(initialTitle, html, (box) => {
     const errBox = box.querySelector('#auth-error-box');
     const loginForm = box.querySelector('#auth-login-form');
     const registerForm = box.querySelector('#auth-register-form');
+    const modalTitleEl = box.querySelector('.modal-title');
 
     const clearError = () => {
       if (errBox) {
@@ -211,16 +231,25 @@ export function openAuthModal(initialTab = 'login') {
     };
 
     const switchTab = (tab) => {
-      activeTab = tab;
+      activeTab = tab === 'register' ? 'register' : 'login';
       clearError();
+
+      if (modalTitleEl) {
+        modalTitleEl.textContent =
+          activeTab === 'register' ? 'Реєстрація' : 'Вхід в акаунт';
+      }
+
       box.querySelectorAll('[data-auth-tab]').forEach((btn) => {
-        btn.classList.toggle('active', btn.getAttribute('data-auth-tab') === tab);
+        const isCurrent = btn.getAttribute('data-auth-tab') === activeTab;
+        btn.classList.toggle('active', isCurrent);
+        btn.setAttribute('aria-selected', String(isCurrent));
       });
-      if (loginForm) loginForm.style.display = tab === 'login' ? 'block' : 'none';
-      if (registerForm) registerForm.style.display = tab === 'register' ? 'block' : 'none';
+
+      if (loginForm) loginForm.style.display = activeTab === 'login' ? 'block' : 'none';
+      if (registerForm) registerForm.style.display = activeTab === 'register' ? 'block' : 'none';
 
       const focusTarget =
-        tab === 'login'
+        activeTab === 'login'
           ? box.querySelector('#auth-login-username')
           : box.querySelector('#auth-reg-username');
       focusTarget?.focus();
@@ -242,7 +271,7 @@ export function openAuthModal(initialTab = 'login') {
       const submitBtn = box.querySelector('#auth-login-submit');
 
       if (!username || !password) {
-        showError({ message: 'Username and password are required.' });
+        showError({ message: "Введіть ім'я користувача та пароль." });
         return;
       }
 
@@ -259,7 +288,7 @@ export function openAuthModal(initialTab = 'login') {
           },
         });
         closeModal();
-        showToast(`ACCESS GRANTED // USR: ${username}`, 'success');
+        showToast(`Вітаємо, ${username}!`, 'success');
       } catch (err) {
         showError(err);
       } finally {
@@ -281,8 +310,8 @@ export function openAuthModal(initialTab = 'login') {
 
       if (payload.password !== payload.password_confirmation) {
         showError({
-          message: 'Validation failed.',
-          details: { password_confirmation: ['Passwords do not match.'] },
+          message: 'Перевірте введені дані.',
+          details: { password_confirmation: ['Паролі не збігаються.'] },
         });
         return;
       }
@@ -298,7 +327,7 @@ export function openAuthModal(initialTab = 'login') {
         });
         closeModal();
         showToast(
-          `OPERATOR REGISTERED // USR: ${res.user?.username || payload.username}`,
+          `Акаунт ${res.user?.username || payload.username} створено!`,
           'success'
         );
       } catch (err) {
@@ -317,9 +346,9 @@ export async function handleLogout() {
     try {
       await api.logout(state.auth.refresh);
     } catch {
-      // Clear local session even if refresh token expired or network failed
+      // Очищаємо локальну сесію навіть якщо токен прострочений або сервер недоступний
     }
   }
   clearAuth();
-  showToast('SESSION TERMINATED // LOGGED OUT', 'info');
+  showToast('Ви вийшли з акаунту', 'info');
 }
