@@ -637,8 +637,7 @@ function canDeleteReview(review) {
       return true;
     }
   }
-  // SimpleJWT tokens from /login/ omit is_staff; allow admin moderation attempt and handle 403 cleanly
-  return user.is_staff !== false;
+  return false;
 }
 
 function renderRatingSelectorHtml(selectedRating) {

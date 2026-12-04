@@ -50,8 +50,7 @@ function canManageBuild(build) {
     Boolean(user.username && build?.author) &&
     String(user.username).toLowerCase() === String(build.author).toLowerCase();
   if (isOwner) return true;
-  // SimpleJWT токени можуть не містити is_staff — дозволяємо спробу і коректно обробляємо 403
-  return user.is_staff === undefined;
+  return false;
 }
 
 function extractShareToken(rawInput) {

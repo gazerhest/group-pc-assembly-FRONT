@@ -82,10 +82,13 @@ function loadInitialAuth() {
   if (!saved || typeof saved !== 'object') {
     return { access: null, refresh: null, user: null };
   }
+  const access = typeof saved.access === 'string' ? saved.access : null;
+  const refresh = typeof saved.refresh === 'string' ? saved.refresh : null;
+  const rawUser = saved.user && typeof saved.user === 'object' ? saved.user : null;
   return {
-    access: typeof saved.access === 'string' ? saved.access : null,
-    refresh: typeof saved.refresh === 'string' ? saved.refresh : null,
-    user: saved.user && typeof saved.user === 'object' ? saved.user : null,
+    access,
+    refresh,
+    user: enrichUserFromToken(access, rawUser),
   };
 }
 
@@ -182,10 +185,10 @@ function enrichUserFromToken(access, user) {
   if (!base.username && payload.username) {
     base.username = payload.username;
   }
-  if (base.is_staff === undefined && payload.is_staff !== undefined) {
+  if (payload.is_staff !== undefined) {
     base.is_staff = Boolean(payload.is_staff);
   }
-  if (base.is_superuser === undefined && payload.is_superuser !== undefined) {
+  if (payload.is_superuser !== undefined) {
     base.is_superuser = Boolean(payload.is_superuser);
   }
   return Object.keys(base).length > 0 ? base : null;
@@ -221,6 +224,13 @@ export function clearAuth() {
 
 export function isAuthenticated() {
   return Boolean(state.auth && state.auth.access);
+}
+
+export function isStaffUser() {
+  return Boolean(
+    isAuthenticated() &&
+      (state.auth?.user?.is_staff === true || state.auth?.user?.is_superuser === true)
+  );
 }
 
 export function setCurrency(mode) {

@@ -7,6 +7,7 @@ import {
   state,
   subscribe,
   isAuthenticated,
+  isStaffUser,
   setCurrency,
   setCatalogMeta,
   updateNbuRateFromPart,
@@ -89,14 +90,21 @@ function syncNavBadges() {
   }
 }
 
+function syncAdminNavVisibility() {
+  const adminLink = document.getElementById('nav-admin-link');
+  if (!adminLink) return;
+  adminLink.style.display = isStaffUser() ? '' : 'none';
+}
+
 function renderAuthStatusBar() {
   const bar = document.getElementById('auth-status-bar');
   if (!bar) return;
 
   if (isAuthenticated()) {
     const username = state.auth?.user?.username || `Користувач #${state.auth?.user?.id ?? '?'}`;
+    const adminSuffix = isStaffUser() ? ' (Адмін)' : '';
     bar.innerHTML = `
-      <span class="badge badge-green">${escapeHtml(username)}</span>
+      <span class="badge badge-green">${escapeHtml(username)}${adminSuffix}</span>
       <button type="button" class="btn btn-ghost btn-sm" id="topbar-logout-btn">Вийти</button>
     `;
     bar.querySelector('#topbar-logout-btn')?.addEventListener('click', () => {
@@ -153,6 +161,14 @@ async function renderCurrentRoute() {
   if (!viewEl) return;
 
   const route = parseHashRoute();
+  if (route.view === 'admin' && !isStaffUser()) {
+    window.history.replaceState(null, '', '#/catalog');
+    currentRouteKey = 'catalog';
+    syncActiveNavLink('#/catalog');
+    await renderCatalogView(viewEl);
+    return;
+  }
+
   currentRouteKey = route.view === 'share' ? `share:${route.token}` : route.view;
   syncActiveNavLink(route.navRoute);
 
@@ -342,6 +358,7 @@ async function bootstrap() {
   syncNavBadges();
   syncNbuRateBadge();
   syncFooterApiUrl();
+  syncAdminNavVisibility();
   renderAuthStatusBar();
   bindShellControls();
   bindKeyboardShortcuts();
@@ -350,6 +367,7 @@ async function bootstrap() {
     syncNavBadges();
     syncNbuRateBadge();
     syncCurrencyToggle();
+    syncAdminNavVisibility();
     renderAuthStatusBar();
 
     if (topic === 'auth') {
