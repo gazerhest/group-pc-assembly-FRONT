@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PC Assembly — Конструктор ПК</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Single Clean Sticky Header -->
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <a href="#/catalog" class="brand-lockup" aria-label="PC Assembly — На головну">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="6" width="12" height="12" rx="2.5"></rect>
+              <rect x="9.5" y="9.5" width="5" height="5" rx="1"></rect>
+              <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"></path>
+            </svg>
+          </span>
+          <span class="brand-name">PC Assembly</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Основна навігація">
+          <a href="#/catalog" class="nav-link" data-route="#/catalog">Каталог</a>
+          <a href="#/builder" class="nav-link" data-route="#/builder">
+            Конструктор
+            <span id="nav-builder-count" class="nav-count">0</span>
+          </a>
+          <a href="#/builds" class="nav-link" data-route="#/builds">Збірки</a>
+          <a href="#/compare" class="nav-link" data-route="#/compare">
+            Порівняння
+            <span id="nav-compare-count" class="nav-count">0</span>
+          </a>
+          <a href="#/admin" id="nav-admin-link" class="nav-link" data-route="#/admin" style="display:none;">Адмін</a>
+        </nav>
+
+        <div class="topbar-right">
+          <div id="currency-toggle" class="seg-group" role="group" aria-label="Валюта відображення">
+            <button type="button" class="seg-btn active" data-currency="BOTH">USD + UAH</button>
+            <button type="button" class="seg-btn" data-currency="USD">USD</button>
+            <button type="button" class="seg-btn" data-currency="UAH">UAH</button>
+          </div>
+
+          <span id="nbu-rate-badge" class="rate-chip" title="Курс НБУ"></span>
+
+          <div id="auth-status-bar" class="auth-status-bar">
+            <button type="button" class="btn btn-primary btn-sm" id="topbar-login-btn">Увійти</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Dynamic View Viewport -->
+    <main id="app-view" class="app-view" tabindex="-1"></main>
+
+    <!-- Minimal Subtle Footer -->
+    <footer class="statusbar" role="contentinfo">
+      <div class="statusbar-inner">
+        <span class="footer-brand">PC Assembly · Конструктор ПК</span>
+        <span id="api-status" class="status-dot" aria-live="polite"></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modal & Toast Portals -->
+  <div id="modal-root" aria-live="polite"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
